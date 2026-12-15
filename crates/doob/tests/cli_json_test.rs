@@ -62,6 +62,22 @@ fn schema_works_without_a_working_database() {
 }
 
 #[test]
+fn gh_sync_invalid_uuid_fails() {
+    use predicates::prelude::*;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+    Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["todo", "gh-sync", "--uuid", "not-a-uuid!!"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("invalid UUID"));
+}
+
+#[test]
 fn remove_without_yes_refuses_non_interactively() {
     use predicates::prelude::*;
 
