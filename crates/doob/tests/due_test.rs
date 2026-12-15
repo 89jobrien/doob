@@ -99,7 +99,7 @@ async fn test_due_clear_removes_due_date() {
 }
 
 #[tokio::test]
-async fn test_due_none_clears_due_date() {
+async fn test_due_none_is_an_error() {
     let db = setup_test_db().await;
 
     let created = doob::commands::add::execute(
@@ -120,13 +120,21 @@ async fn test_due_none_clears_due_date() {
         .await
         .unwrap();
 
-    // Pass None to clear
+    // Omitting the date must NOT clear it: forgetting an argument
+    // silently wiping a due date is a data-loss footgun. Clearing
+    // requires the explicit `clear` keyword (tested above).
     let result = doob::commands::due::execute(&db, todo_id.clone(), None).await;
 
-    assert!(result.is_ok());
+    assert!(
+        result.is_err(),
+        "due <id> with no date must error, not clear"
+    );
+    let msg = result.unwrap_err().to_string();
+    assert!(msg.contains("requires a date"), "got: {msg}");
 
+    // And the previously set due date must still be there.
     let query = format!("SELECT * FROM {}", todo_id);
     let mut res = db.query(&query).await.unwrap();
     let todos: Vec<doob::models::Todo> = res.take(0).unwrap();
-    assert!(todos[0].due_date.is_none());
+    assert!(todos[0].due_date.is_some());
 }
