@@ -78,6 +78,37 @@ fn gh_sync_invalid_uuid_fails() {
 }
 
 #[test]
+fn cli_exit_code_not_found_is_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+    Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["todo", "complete", "todo:doesnotexist123"])
+        .assert()
+        .code(1);
+}
+
+#[test]
+fn cli_exit_code_invalid_due_date_is_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+    let (out, ok) = run(&db, &["--json", "todo", "add", "Dated"]);
+    assert!(ok, "add failed: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let id = v["todos"][0]["id"].as_str().expect("id").to_string();
+
+    Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["todo", "due", &id, "not-a-date"])
+        .assert()
+        .code(2);
+}
+
+#[test]
 fn remove_without_yes_refuses_non_interactively() {
     use predicates::prelude::*;
 
