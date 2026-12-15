@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use rusqlite::params;
 
+use doob_core::error::DoobError;
 use doob_core::models::note::Note;
 use doob_core::models::todo::{Todo, TodoStatus};
 use doob_core::ports::{NewNote, NewTodo, TodoRepository};
@@ -264,7 +265,13 @@ impl TodoRepository for TodoRepositoryImpl {
             .map_err(|_| anyhow!("invalid record id: {record_id}"))?;
 
         self.db.with_conn(|conn| {
-            conn.execute("DELETE FROM todo WHERE id = ?1", params![numeric_id])?;
+            let n = conn.execute("DELETE FROM todo WHERE id = ?1", params![numeric_id])?;
+            if n == 0 {
+                return Err(DoobError::TodoNotFound {
+                    id: record_id.to_string(),
+                }
+                .into());
+            }
             Ok(())
         })
     }
@@ -278,11 +285,17 @@ impl TodoRepository for TodoRepositoryImpl {
         let now = Utc::now().to_rfc3339();
 
         self.db.with_conn(|conn| {
-            conn.execute(
+            let n = conn.execute(
                 "UPDATE todo SET status = 'completed', completed_at = ?1, updated_at = ?1
                  WHERE id = ?2",
                 params![now, numeric_id],
             )?;
+            if n == 0 {
+                return Err(DoobError::TodoNotFound {
+                    id: record_id.to_string(),
+                }
+                .into());
+            }
             Ok(())
         })
     }
@@ -296,6 +309,31 @@ impl TodoRepository for TodoRepositoryImpl {
         let now = Utc::now().to_rfc3339();
 
         self.db.with_conn(|conn| {
+            // Parity with SurrealDB: undo is only valid from
+            // completed/cancelled. Check first — a blind UPDATE would
+            // silently "undo" pending todos (and nonexistent ids).
+            let current: Option<String> = optional(conn.query_row(
+                "SELECT status FROM todo WHERE id = ?1",
+                params![numeric_id],
+                |row| row.get(0),
+            ))?;
+            match current.as_deref() {
+                None => {
+                    return Err(DoobError::TodoNotFound {
+                        id: record_id.to_string(),
+                    }
+                    .into())
+                }
+                Some("completed" | "cancelled") => {}
+                Some(other) => {
+                    return Err(DoobError::InvalidInput {
+                        message: format!(
+                        "Todo {record_id} is not completed or cancelled (current status: {other})"
+                    ),
+                    }
+                    .into())
+                }
+            }
             conn.execute(
                 "UPDATE todo SET status = 'pending', completed_at = NULL, updated_at = ?1
                  WHERE id = ?2",
@@ -358,12 +396,39 @@ impl TodoRepository for TodoRepositoryImpl {
             .map_err(|_| anyhow!("invalid record id: {record_id}"))?;
         let now = Utc::now().to_rfc3339();
 
+        // Validate + normalize here (parity with SurrealDB's
+        // parse_due_date): garbage dates are errors, and the stored
+        // value is a full RFC3339 timestamp at UTC midnight like the
+        // SurrealDB adapter writes — not the raw "YYYY-MM-DD" string,
+        // which row parsing would later drop to None.
+        let due: Option<String> = match due_date.filter(|d| d.to_lowercase() != "clear") {
+            None => None,
+            Some(d) => {
+                let parsed = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| {
+                    DoobError::InvalidInput {
+                        message: format!("Invalid date format: '{d}'. Expected YYYY-MM-DD"),
+                    }
+                })?;
+                Some(
+                    parsed
+                        .and_time(chrono::NaiveTime::MIN)
+                        .and_utc()
+                        .to_rfc3339(),
+                )
+            }
+        };
+
         self.db.with_conn(|conn| {
-            let due = due_date.filter(|d| d.to_lowercase() != "clear");
-            conn.execute(
+            let n = conn.execute(
                 "UPDATE todo SET due_date = ?1, updated_at = ?2 WHERE id = ?3",
                 params![due, now, numeric_id],
             )?;
+            if n == 0 {
+                return Err(DoobError::TodoNotFound {
+                    id: record_id.to_string(),
+                }
+                .into());
+            }
             Ok(())
         })
     }
@@ -374,11 +439,17 @@ impl TodoRepository for TodoRepositoryImpl {
         let blocked_by_json = serde_json::to_string(blocked_by)?;
 
         self.db.with_conn(|conn| {
-            conn.execute(
+            let n = conn.execute(
                 "UPDATE todo SET blocks = ?1, blocked_by = ?2, updated_at = ?3
                  WHERE uuid = ?4",
                 params![blocks_json, blocked_by_json, now, uuid],
             )?;
+            if n == 0 {
+                return Err(DoobError::TodoNotFound {
+                    id: uuid.to_string(),
+                }
+                .into());
+            }
             Ok(())
         })
     }
@@ -552,7 +623,13 @@ impl TodoRepository for TodoRepositoryImpl {
             .map_err(|_| anyhow!("invalid record id: {record_id}"))?;
 
         self.db.with_conn(|conn| {
-            conn.execute("DELETE FROM note WHERE id = ?1", params![numeric_id])?;
+            let n = conn.execute("DELETE FROM note WHERE id = ?1", params![numeric_id])?;
+            if n == 0 {
+                return Err(DoobError::NoteNotFound {
+                    id: record_id.to_string(),
+                }
+                .into());
+            }
             Ok(())
         })
     }

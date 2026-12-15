@@ -302,3 +302,58 @@ async fn corrupt_tags_json_surfaces_as_error() {
         "corrupt JSON columns must error, not become empty vecs"
     );
 }
+
+#[tokio::test]
+async fn parity_complete_nonexistent_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.complete_todo("todo:999999").await.is_err());
+}
+
+#[tokio::test]
+async fn parity_delete_nonexistent_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.delete_todo("todo:999999").await.is_err());
+}
+
+#[tokio::test]
+async fn parity_undo_pending_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    let t = repo
+        .create_todos(vec![NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "x".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        }])
+        .await
+        .unwrap();
+    assert!(repo.undo_todo(t[0].id.as_ref().unwrap()).await.is_err());
+}
+
+#[tokio::test]
+async fn parity_due_rejects_garbage() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    let t = repo
+        .create_todos(vec![NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "x".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        }])
+        .await
+        .unwrap();
+    assert!(repo
+        .set_due_date(t[0].id.as_ref().unwrap(), Some("not-a-date"))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn parity_link_deps_nonexistent_uuid_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.link_deps("no-such-uuid", &[], &[]).await.is_err());
+}

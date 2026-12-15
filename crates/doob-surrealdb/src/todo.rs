@@ -272,7 +272,10 @@ impl TodoRepository for TodoRepositoryImpl {
 
         // Update status back to pending
         let update_query = format!(
-            "UPDATE {} SET status = 'pending', updated_at = time::now()",
+            // Clear completed_at too (parity with SQLite): leaving it
+            // set makes stats keep counting this todo's completion
+            // duration after it was undone.
+            "UPDATE {} SET status = 'pending', completed_at = NONE, updated_at = time::now()",
             quote_record_id(&record_id)
         );
         self.db.query(&update_query).await?.check()?;
