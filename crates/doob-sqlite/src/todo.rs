@@ -1,3 +1,10 @@
+//! SQLite `TodoRepository` adapter.
+//!
+//! All queries are parameterized (`rusqlite::params!`) — the only
+//! formatted SQL fragments are placeholder indices and `LIMIT {n}`
+//! with a typed `usize`. Row parsing is strict (see `crate::row`):
+//! corrupt status/JSON/datetime values are errors, never defaults.
+
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -8,6 +15,7 @@ use doob_core::models::todo::{Todo, TodoStatus};
 use doob_core::ports::{NewNote, NewTodo, TodoRepository};
 
 use crate::db::SqliteConnection;
+use crate::row::{conv_err, optional, parse_json, parse_opt_rfc3339, parse_rfc3339};
 
 pub struct TodoRepositoryImpl {
     db: SqliteConnection,
@@ -19,21 +27,20 @@ impl TodoRepositoryImpl {
     }
 }
 
-fn parse_status(s: &str) -> TodoStatus {
+/// Strict status parsing: unknown values are row errors, never a
+/// silent `Pending` (the old default hid corrupt rows entirely).
+fn parse_status(s: &str) -> rusqlite::Result<TodoStatus> {
     match s {
-        "in_progress" => TodoStatus::InProgress,
-        "completed" => TodoStatus::Completed,
-        "cancelled" => TodoStatus::Cancelled,
-        _ => TodoStatus::Pending,
+        "pending" => Ok(TodoStatus::Pending),
+        "in_progress" => Ok(TodoStatus::InProgress),
+        "completed" => Ok(TodoStatus::Completed),
+        "cancelled" => Ok(TodoStatus::Cancelled),
+        other => Err(conv_err(format!("unknown todo status: {other:?}"))),
     }
 }
 
 fn status_str(s: &TodoStatus) -> &'static str {
     s.as_str()
-}
-
-fn parse_json_vec(s: &str) -> Vec<String> {
-    serde_json::from_str(s).unwrap_or_default()
 }
 
 fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
@@ -52,43 +59,23 @@ fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
         id: id_val.map(|v| format!("todo:{v}")),
         uuid: row.get("uuid")?,
         content: row.get("content")?,
-        status: parse_status(&status_str),
+        status: parse_status(&status_str)?,
         priority: row.get("priority")?,
-        created_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&created_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
-        updated_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&updated_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
-        completed_at: completed_at_str.and_then(|s| {
-            chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&s))
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc))
-        }),
-        due_date: due_date_str.and_then(|s| {
-            chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&s))
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc))
-        }),
+        created_at: parse_rfc3339(&created_at_str)?,
+        updated_at: parse_rfc3339(&updated_at_str)?,
+        completed_at: parse_opt_rfc3339(completed_at_str)?,
+        due_date: parse_opt_rfc3339(due_date_str)?,
         project: row.get("project")?,
         project_path: row.get("project_path")?,
         file_path: row.get("file_path")?,
-        tags: parse_json_vec(&tags_json),
+        tags: parse_json(&tags_json)?,
+        // Metadata is free-form JSON; a malformed blob degrades to
+        // None rather than failing the whole row (unlike tags/blocks,
+        // which are load-bearing list fields).
         metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
-        blocks: parse_json_vec(&blocks_json),
-        blocked_by: parse_json_vec(&blocked_by_json),
+        blocks: parse_json(&blocks_json)?,
+        blocked_by: parse_json(&blocked_by_json)?,
     })
-}
-
-/// SQLite datetime('now') produces "YYYY-MM-DD HH:MM:SS" without timezone.
-/// Append Z if needed to make it RFC 3339 parseable.
-fn normalize_datetime(s: &str) -> String {
-    if s.contains('T') || s.ends_with('Z') || s.contains('+') {
-        s.to_string()
-    } else {
-        // "2026-05-11 12:00:00" -> "2026-05-11T12:00:00Z"
-        format!("{}Z", s.replace(' ', "T"))
-    }
 }
 
 fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
@@ -102,15 +89,11 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
         id: id_val.map(|v| format!("note:{v}")),
         uuid: row.get("uuid")?,
         content: row.get("content")?,
-        created_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&created_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
-        updated_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&updated_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
+        created_at: parse_rfc3339(&created_at_str)?,
+        updated_at: parse_rfc3339(&updated_at_str)?,
         project: row.get("project")?,
         file_path: row.get("file_path")?,
-        tags: parse_json_vec(&tags_json),
+        tags: parse_json(&tags_json)?,
         metadata: metadata_str.and_then(|s| serde_json::from_str(&s).ok()),
     })
 }
@@ -164,7 +147,7 @@ impl TodoRepository for TodoRepositoryImpl {
                         tags, metadata, blocks, blocked_by
                  FROM todo WHERE id = ?1",
             )?;
-            let todo = stmt.query_row(params![numeric_id], row_to_todo).ok();
+            let todo = optional(stmt.query_row(params![numeric_id], row_to_todo))?;
             Ok(todo)
         })
     }
@@ -207,8 +190,7 @@ impl TodoRepository for TodoRepositoryImpl {
                 param_values.iter().map(|v| v.as_ref()).collect();
             let rows = stmt
                 .query_map(params.as_slice(), row_to_todo)?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
     }
@@ -343,12 +325,10 @@ impl TodoRepository for TodoRepositoryImpl {
             let mut stmt = conn.prepare(sql)?;
             let rows: Vec<Todo> = if let Some(p) = project {
                 stmt.query_map(params![pattern, p], row_to_todo)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             } else {
                 stmt.query_map(params![pattern], row_to_todo)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             };
             Ok(rows)
         })
@@ -360,8 +340,7 @@ impl TodoRepository for TodoRepositoryImpl {
                 conn.prepare("SELECT status, COUNT(*) as cnt FROM todo GROUP BY status")?;
             let rows: Vec<(String, i64)> = stmt
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
 
             let mut map = serde_json::Map::new();
             for (status, count) in rows {
@@ -412,7 +391,7 @@ impl TodoRepository for TodoRepositoryImpl {
                         tags, metadata, blocks, blocked_by
                  FROM todo WHERE uuid = ?1",
             )?;
-            let todo = stmt.query_row(params![uuid], row_to_todo).ok();
+            let todo = optional(stmt.query_row(params![uuid], row_to_todo))?;
             Ok(todo)
         })
     }
@@ -438,8 +417,7 @@ impl TodoRepository for TodoRepositoryImpl {
                 .collect();
             let rows = stmt
                 .query_map(params.as_slice(), row_to_todo)?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
     }
@@ -469,8 +447,7 @@ impl TodoRepository for TodoRepositoryImpl {
                 params.iter().map(|v| v.as_ref()).collect();
             let rows = stmt
                 .query_map(param_refs.as_slice(), row_to_todo)?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
     }
@@ -486,8 +463,7 @@ impl TodoRepository for TodoRepositoryImpl {
             )?;
             let rows = stmt
                 .query_map([], row_to_todo)?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
     }
@@ -536,7 +512,7 @@ impl TodoRepository for TodoRepositoryImpl {
                         tags, metadata
                  FROM note WHERE id = ?1",
             )?;
-            let note = stmt.query_row(params![numeric_id], row_to_note).ok();
+            let note = optional(stmt.query_row(params![numeric_id], row_to_note))?;
             Ok(note)
         })
     }
@@ -559,12 +535,10 @@ impl TodoRepository for TodoRepositoryImpl {
             let mut stmt = conn.prepare(&sql)?;
             let rows: Vec<Note> = if let Some(p) = project {
                 stmt.query_map(params![p], row_to_note)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             } else {
                 stmt.query_map([], row_to_note)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             };
             Ok(rows)
         })
@@ -599,12 +573,10 @@ impl TodoRepository for TodoRepositoryImpl {
             let mut stmt = conn.prepare(sql)?;
             let rows: Vec<Note> = if let Some(p) = project {
                 stmt.query_map(params![pattern, p], row_to_note)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             } else {
                 stmt.query_map(params![pattern], row_to_note)?
-                    .filter_map(|r| r.ok())
-                    .collect()
+                    .collect::<rusqlite::Result<Vec<_>>>()?
             };
             Ok(rows)
         })

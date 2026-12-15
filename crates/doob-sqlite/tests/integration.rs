@@ -242,3 +242,63 @@ async fn session_state_save_load() {
     let missing = repo.load_state("nope").await.expect("load");
     assert!(missing.is_none());
 }
+
+#[tokio::test]
+async fn corrupt_status_surfaces_as_error() {
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+
+    repo.create_todos(vec![NewTodo {
+        uuid: uuid::Uuid::new_v4().to_string(),
+        content: "x".into(),
+        priority: 1,
+        project: None,
+        file_path: None,
+        tags: vec![],
+    }])
+    .await
+    .expect("create");
+
+    conn.with_conn(|c| {
+        c.execute("UPDATE todo SET status = 'bogus'", [])
+            .expect("corrupt the row directly");
+        Ok(())
+    })
+    .expect("with_conn");
+
+    let result = repo.list_todos(None, None, None).await;
+    assert!(
+        result.is_err(),
+        "corrupt rows must error, not be coerced to Pending"
+    );
+}
+
+#[tokio::test]
+async fn corrupt_tags_json_surfaces_as_error() {
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+
+    repo.create_todos(vec![NewTodo {
+        uuid: uuid::Uuid::new_v4().to_string(),
+        content: "x".into(),
+        priority: 1,
+        project: None,
+        file_path: None,
+        tags: vec!["a".into()],
+    }])
+    .await
+    .expect("create");
+
+    conn.with_conn(|c| {
+        c.execute("UPDATE todo SET tags = 'not json'", [])
+            .expect("corrupt the row directly");
+        Ok(())
+    })
+    .expect("with_conn");
+
+    let result = repo.list_todos(None, None, None).await;
+    assert!(
+        result.is_err(),
+        "corrupt JSON columns must error, not become empty vecs"
+    );
+}
