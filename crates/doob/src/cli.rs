@@ -159,6 +159,10 @@ pub enum TodoAction {
         /// Todo ID(s)
         #[arg(required = true)]
         ids: Vec<String>,
+
+        /// Skip the confirmation prompt (required when non-interactive)
+        #[arg(long)]
+        yes: bool,
     },
 
     /// Set or clear due date for a todo
@@ -265,6 +269,10 @@ pub enum NoteAction {
         /// Note ID(s)
         #[arg(required = true)]
         ids: Vec<String>,
+
+        /// Skip the confirmation prompt (required when non-interactive)
+        #[arg(long)]
+        yes: bool,
     },
 }
 

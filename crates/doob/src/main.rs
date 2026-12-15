@@ -36,6 +36,38 @@ fn install_report_hook() {
     }
 }
 
+/// Guard for destructive removals.
+///
+/// Removal is permanent (no trash, no undo), so it requires either
+/// `--yes` or an interactive confirmation. Non-interactive callers
+/// (scripts, agents, pipes) without `--yes` are refused with a
+/// diagnostic pointing at the flag — silently deleting on a
+/// mistyped id list is the failure this prevents.
+fn confirm_destructive(count: usize, yes: bool, label: &str) -> Result<()> {
+    if yes {
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(doob::error::DoobError::InvalidInput {
+            message: format!(
+                "refusing to remove {count} {label}(s) without --yes in non-interactive mode"
+            ),
+        }
+        .into());
+    }
+    eprint!("Remove {count} {label}(s)? [y/N] ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    if matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        Err(doob::error::DoobError::InvalidInput {
+            message: "aborted by user".to_string(),
+        }
+        .into())
+    }
+}
+
 /// Print a value as pretty JSON on stdout (the `--json` contract:
 /// stdout is machine-parseable whenever this is used).
 fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
@@ -159,7 +191,8 @@ async fn run() -> Result<()> {
                 cache::refresh(repo).await;
                 Ok(())
             }
-            TodoAction::Remove { ids } => {
+            TodoAction::Remove { ids, yes } => {
+                confirm_destructive(ids.len(), yes, "todo")?;
                 let count = commands::remove::execute(repo, ids).await?;
                 if cli.json {
                     print_json(&serde_json::json!({ "count": count }))?;
@@ -283,7 +316,8 @@ async fn run() -> Result<()> {
 
                 Ok(())
             }
-            NoteAction::Remove { ids } => {
+            NoteAction::Remove { ids, yes } => {
+                confirm_destructive(ids.len(), yes, "note")?;
                 let count = commands::note::remove::execute(repo, ids).await?;
                 if cli.json {
                     print_json(&serde_json::json!({ "count": count }))?;

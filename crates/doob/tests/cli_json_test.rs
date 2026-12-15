@@ -41,3 +41,38 @@ fn cli_json_complete_returns_count() {
     let v: serde_json::Value = serde_json::from_str(&out).expect("complete --json must emit JSON");
     assert_eq!(v["count"], 1);
 }
+
+#[test]
+fn remove_without_yes_refuses_non_interactively() {
+    use predicates::prelude::*;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+    let (out, ok) = run(&db, &["--json", "todo", "add", "Doomed"]);
+    assert!(ok, "add failed: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let id = v["todos"][0]["id"].as_str().expect("id").to_string();
+
+    // assert_cmd runs with piped (non-tty) stdin: removal must refuse
+    // and tell the user about --yes instead of deleting silently.
+    Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["todo", "remove", &id])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--yes"));
+
+    // Todo must still exist.
+    let (out, ok) = run(&db, &["--json", "todo", "list"]);
+    assert!(ok);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["count"], 1, "todo must survive refused remove");
+
+    // --yes performs the removal.
+    let (out, ok) = run(&db, &["--json", "todo", "remove", "--yes", &id]);
+    assert!(ok, "remove --yes failed: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["count"], 1);
+}
