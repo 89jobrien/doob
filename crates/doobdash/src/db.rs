@@ -1,3 +1,18 @@
+//! DB-tab data source: todos read straight from the SurrealKV store.
+//!
+//! MUST stay in sync with the `doob` binary's storage: same default
+//! path (`~/.ctx/doob/db`), same namespace/db (`doob`/`doob`), same
+//! `todo` table shape. The previous version of this module selected
+//! db `main` (which `doob` never writes) and parsed an invented
+//! schema (`title`/`open`/`"P1"`/`notes`), so the DB tab was empty
+//! or garbage. Rows are now deserialized through the canonical
+//! `doob_core::models::Todo` — one schema definition, in the domain
+//! crate, shared by every reader.
+//!
+//! `SurrealKvAdapter` blocks the UI thread on a `block_on` while the
+//! DB loads; acceptable for a lazy one-shot load behind the DB tab,
+//! but this must not be called from the render loop.
+
 use anyhow::Result;
 
 /// Domain type — doobdash's view of a todo from the DB.
@@ -59,7 +74,10 @@ async fn list_todos_async(db_path: &std::path::Path) -> Result<Vec<DbTodo>> {
     use surrealdb::Surreal;
 
     let db = Surreal::new::<SurrealKv>(db_path).await?;
-    db.use_ns("doob").use_db("main").await?;
+    // Must match the doob binary's selection in
+    // doob-surrealdb/src/db.rs (`use_ns("doob").use_db("doob")`) —
+    // "main" here previously pointed at an always-empty database.
+    db.use_ns("doob").use_db("doob").await?;
 
     // Parameterized queries silently no-op in SurrealDB 2.x (issue #6271).
     // Always use raw SQL strings.
@@ -71,42 +89,46 @@ async fn list_todos_async(db_path: &std::path::Path) -> Result<Vec<DbTodo>> {
     Ok(todos)
 }
 
+/// Extract a displayable record id from a row's `id` value, which
+/// arrives as a plain string (`"todo:abc"`) or as a Thing-shaped
+/// object (`{"tb": "todo", "id": "abc"}`) depending on how the row
+/// was serialized out of SurrealDB.
+fn record_id_string(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Object(map) => {
+            let tb = map.get("tb")?.as_str()?;
+            let id = map.get("id")?;
+            let id_str = match id {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Number(n) => n.to_string(),
+                other => other.to_string(),
+            };
+            Some(format!("{tb}:{id_str}"))
+        }
+        _ => None,
+    }
+}
+
 #[allow(dead_code)]
-fn parse_todo(v: serde_json::Value) -> Option<DbTodo> {
-    let id = v.get("id")?.as_str()?.to_string();
-    let title = v.get("title")?.as_str().unwrap_or("(untitled)").to_string();
-    let status = v
-        .get("status")
-        .and_then(|s| s.as_str())
-        .unwrap_or("open")
-        .to_string();
-    let project = v
-        .get("project")
-        .and_then(|s| s.as_str())
-        .unwrap_or("")
-        .to_string();
-    let priority = v
-        .get("priority")
-        .and_then(|s| s.as_str())
-        .unwrap_or("")
-        .to_string();
-    let notes: Vec<String> = v
-        .get("notes")
-        .and_then(|n| n.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|n| n.as_str().map(|s| s.to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
+fn parse_todo(mut v: serde_json::Value) -> Option<DbTodo> {
+    // Deserialize through the canonical domain model so this reader
+    // can never drift from the writer's schema again. The `id` field
+    // is peeled off first because its JSON encoding varies (string
+    // vs Thing object) while `Todo::id` expects the native form.
+    let id = v.get("id").and_then(record_id_string);
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("id");
+    }
+    let t: doob_core::models::Todo = serde_json::from_value(v).ok()?;
 
     Some(DbTodo {
-        id,
-        title,
-        status,
-        project,
-        priority,
-        notes,
+        id: id.unwrap_or_else(|| format!("todo:{}", t.uuid)),
+        title: t.content,
+        status: t.status.as_str().to_string(),
+        project: t.project.unwrap_or_default(),
+        priority: t.priority.to_string(),
+        notes: t.tags,
     })
 }
 
@@ -154,25 +176,33 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_todo_defaults_status_to_open() {
-        let v = serde_json::json!({ "id": "todo:1", "title": "A task" });
-        let t = parse_todo(v).unwrap();
-        assert_eq!(t.status, "open");
-    }
-
-    #[test]
-    fn test_parse_todo_full() {
+    fn test_parse_todo_real_schema() {
+        // The actual `todo` table shape (see doob-surrealdb schema.rs):
+        // content (not title), snake_case status, numeric priority,
+        // tags (not notes). The old parser invented title/P0/open/notes
+        // fields that never exist in DB rows.
         let v = serde_json::json!({
             "id": "todo:abc123",
-            "title": "Ship feature",
-            "status": "done",
+            "uuid": "u1",
+            "content": "Ship feature",
+            "status": "completed",
+            "priority": 0,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "completed_at": null,
+            "due_date": null,
             "project": "doob",
-            "priority": "P0",
-            "notes": ["First note", "Second note"]
+            "tags": ["First note", "Second note"]
         });
-        let t = parse_todo(v).unwrap();
+        let t = parse_todo(v).expect("real schema row must parse");
         assert_eq!(t.id, "todo:abc123");
-        assert_eq!(t.notes.len(), 2);
-        assert_eq!(t.priority, "P0");
+        assert_eq!(t.title, "Ship feature");
+        assert_eq!(t.status, "completed");
+        assert_eq!(t.priority, "0");
+        assert_eq!(t.project, "doob");
+        assert_eq!(
+            t.notes,
+            vec!["First note".to_string(), "Second note".to_string()]
+        );
     }
 }
