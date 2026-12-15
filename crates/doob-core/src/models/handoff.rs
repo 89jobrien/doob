@@ -157,7 +157,7 @@ pub struct YamlHandoffItem {
     pub id: String,
     #[serde(default)]
     pub doob_uuid: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default)]
     pub priority: Option<String>,
