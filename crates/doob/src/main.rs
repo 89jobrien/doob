@@ -2,21 +2,42 @@ mod error;
 
 use doob::cache;
 use error::ExitCode;
+use std::io::IsTerminal;
 use std::process;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use doob::cli::{ArchiveAction, Cli, Commands, HandoffAction, NoteAction, TodoAction};
 use doob::{commands, output};
-use miette::Report;
+
+/// Install the miette graphical handler theme.
+///
+/// Fancy unicode/box-drawing output is for interactive terminals only:
+/// when stderr is piped (scripts, agents, CI logs) or `NO_COLOR` is set,
+/// fall back to the plain unicode-no-color theme so logs stay parseable
+/// and paste cleanly. The default (tty, no NO_COLOR) keeps colors.
+fn install_report_hook() {
+    if !std::io::stderr().is_terminal() || std::env::var_os("NO_COLOR").is_some() {
+        let _ = miette::set_hook(Box::new(|_| {
+            Box::new(miette::GraphicalReportHandler::new_themed(
+                miette::GraphicalTheme::unicode_nocolor(),
+            ))
+        }));
+    }
+}
 
 #[tokio::main]
 async fn main() {
+    install_report_hook();
     match run().await {
         Ok(()) => process::exit(ExitCode::Success as i32),
         Err(e) => {
             let code = ExitCode::from_error(&e);
-            eprintln!("{:?}", Report::msg(format!("{e:#}")));
+            // Preserve the full anyhow chain (contexts + typed
+            // DoobError sources) instead of flattening it to a string:
+            // miette renders each cause with its diagnostic code/help.
+            // `error::report` bridges anyhow -> miette (see doob-core).
+            eprintln!("{:?}", error::report(e));
             process::exit(code as i32);
         }
     }

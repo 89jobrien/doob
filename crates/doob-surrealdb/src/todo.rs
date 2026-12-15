@@ -9,6 +9,7 @@ use crate::db::DbConnection;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use doob_core::error::DoobError;
 use doob_core::ids::{normalize_id, quote_record_id};
 use doob_core::models::{Note, Todo, TodoStatus};
 use doob_core::ports::{NewNote, NewTodo, TodoRepository};
@@ -149,7 +150,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Build SET clause from provided fields
@@ -209,7 +210,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Delete the todo
@@ -228,7 +229,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Update using query with explicit values
@@ -251,7 +252,7 @@ impl TodoRepository for TodoRepositoryImpl {
 
         let todo = match todos.into_iter().next() {
             Some(t) => t,
-            None => return Err(anyhow!("Todo not found: {}", record_id)),
+            None => return Err(DoobError::TodoNotFound { id: record_id }.into()),
         };
 
         // Allow undo for completed or cancelled todos
@@ -339,7 +340,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let mut result = self.db.query(&query).await?;
         let todos: Vec<Todo> = result.take(0)?;
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         let update_query = match due_date {
@@ -511,7 +512,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let notes: Vec<Note> = result.take(0)?;
 
         if notes.is_empty() {
-            return Err(anyhow!("Note not found: {}", record_id));
+            return Err(DoobError::NoteNotFound { id: record_id }.into());
         }
 
         // Delete the note

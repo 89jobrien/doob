@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use rusqlite::params;
 
+use doob_core::error::DoobError;
 use doob_core::models::handoff_item::{ExtraEntry, HandoffItem};
 use doob_core::ports::HandoffRepository;
 
@@ -144,7 +145,10 @@ impl HandoffRepository for HandoffRepositoryImpl {
                 .prepare("SELECT 1 FROM handoff_item WHERE handoff_id = ?1")?
                 .exists(params![hid])?;
             if !exists {
-                return Err(anyhow!("No handoff item found with id: {handoff_id}"));
+                return Err(DoobError::HandoffNotFound {
+                    id: handoff_id.to_string(),
+                }
+                .into());
             }
 
             if status == "done" {
@@ -175,7 +179,11 @@ impl HandoffRepository for HandoffRepositoryImpl {
                     params![hid],
                     |row| row.get(0),
                 )
-                .map_err(|_| anyhow!("No handoff item found with id: {}", handoff_id))?;
+                .map_err(|_| {
+                    anyhow::Error::from(DoobError::HandoffNotFound {
+                        id: handoff_id.to_string(),
+                    })
+                })?;
 
             let mut extra: Vec<ExtraEntry> = serde_json::from_str(&extra_json).unwrap_or_default();
             extra.push(entry);

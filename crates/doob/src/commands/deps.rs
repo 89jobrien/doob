@@ -1,3 +1,4 @@
+use crate::error::DoobError;
 use crate::models::Todo;
 use crate::ports::TodoRepository;
 use anyhow::Result;
@@ -38,7 +39,7 @@ pub async fn execute(repo: &dyn TodoRepository, id: String) -> Result<DepsView> 
         None => repo
             .get_todo(&id)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("Todo not found: {}", id))?,
+            .ok_or_else(|| anyhow::Error::from(DoobError::TodoNotFound { id }))?,
     };
 
     let blockers = repo.get_todos_by_uuids(&root.blocked_by).await?;
