@@ -114,7 +114,8 @@ pub enum TodoAction {
         #[arg(required = true)]
         content: Vec<String>,
 
-        #[arg(long)]
+        /// Priority 0-5 (0 = unprioritized, 5 = highest)
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=5))]
         priority: Option<u8>,
 
         #[arg(short = 'p', long)]
@@ -215,11 +216,11 @@ pub enum TodoAction {
         #[arg(required = true)]
         id: String,
 
-        /// Priority (1-5)
-        #[arg(long)]
+        /// Priority (0-5; 0 = unprioritized, 5 = highest)
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=5))]
         priority: Option<u8>,
 
-        /// Status: pending | in_progress | completed
+        /// Status: pending | in_progress | completed | cancelled
         #[arg(long)]
         status: Option<String>,
 

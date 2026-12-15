@@ -13,7 +13,12 @@ pub async fn execute(
 ) -> Result<Vec<Todo>> {
     let priority = priority.unwrap_or(0);
     let tag_list: Vec<String> = tags
-        .map(|t| t.split(',').map(|s| s.trim().to_string()).collect())
+        .map(|t| {
+            t.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
 
     // Auto-detect context if not provided

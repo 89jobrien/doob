@@ -11,7 +11,12 @@ pub async fn execute(
     tags: Option<String>,
 ) -> Result<Vec<Note>> {
     let tag_list: Vec<String> = tags
-        .map(|t| t.split(',').map(|s| s.trim().to_string()).collect())
+        .map(|t| {
+            t.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
 
     let project = project.or_else(context::detect_project);
