@@ -1,11 +1,40 @@
+//! Plain-text kanban board grouped by project, then status.
+//!
+//! Layout is fixed-cell (24 chars) regardless of terminal width —
+//! the board *header* and cell-text truncation adapt via
+//! [`render_board_with_width`], but columns never reflow. Width
+//! comes from `$COLUMNS` (set by interactive shells) in
+//! [`render_board`], falling back to 70.
+
 use crate::models::{Todo, TodoStatus};
 use std::collections::BTreeMap;
 
 const CELL_WIDTH: usize = 24;
-const BOARD_WIDTH: usize = 70;
+const DEFAULT_BOARD_WIDTH: usize = 70;
+
+/// Board width for interactive use: `$COLUMNS` when it parses to a
+/// sane value (≥ 40), else the historical default of 70. No
+/// ioctl/terminal-size dependency — shells export COLUMNS reliably
+/// enough for a text board, and a wrong guess only affects padding.
+fn resolve_width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|w| *w >= 40)
+        .unwrap_or(DEFAULT_BOARD_WIDTH)
+}
 
 // qual:allow(iosp) reason: "output formatter — complex board layout with conditionals"
 pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> String {
+    render_board_with_width(todos, status_filter, resolve_width())
+}
+
+// qual:allow(iosp) reason: "output formatter — complex board layout with conditionals"
+pub fn render_board_with_width(
+    todos: &[Todo],
+    status_filter: Option<&[TodoStatus]>,
+    width: usize,
+) -> String {
     // Group: project -> status -> todos
     let mut board: BTreeMap<String, BTreeMap<TodoStatus, Vec<&Todo>>> = BTreeMap::new();
 
@@ -39,7 +68,7 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
     for (project, status_map) in &board {
         // Project header
         let header = format!("== project: {} ", project);
-        let padding = BOARD_WIDTH.saturating_sub(header.len());
+        let padding = width.saturating_sub(header.chars().count());
         output.push_str(&format!("{}{}\n", header, "=".repeat(padding)));
         output.push('\n');
 
@@ -95,14 +124,23 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
                                     && t.status != TodoStatus::Cancelled
                             })
                         });
+                    // Cell text budget scales with board width
+                    // (16 chars at the default 70, less on narrow
+                    // terminals); blocked cells surrender 6 chars
+                    // to the `[BLK] ` prefix.
+                    let cell_text_max = (width / 4).clamp(8, 16);
                     let cell = if is_blocked {
                         format!(
                             "[BLK] {}  {}",
                             short_id,
-                            super::truncate_chars(&todo.content, 10)
+                            super::truncate_chars(&todo.content, (cell_text_max - 6).max(1))
                         )
                     } else {
-                        format!("{}  {}", short_id, super::truncate_chars(&todo.content, 16))
+                        format!(
+                            "{}  {}",
+                            short_id,
+                            super::truncate_chars(&todo.content, cell_text_max)
+                        )
                     };
                     line.push_str(&pad_cell(&cell));
                 } else {
@@ -168,6 +206,19 @@ mod tests {
             metadata: None,
             blocks: vec![],
             blocked_by: vec![],
+        }
+    }
+
+    #[test]
+    fn render_board_with_width__respects_width() {
+        use super::render_board_with_width;
+        let board = render_board_with_width(&[unicode_todo("x".repeat(100))], None, 40);
+        for line in board.lines() {
+            assert!(
+                line.chars().count() <= 40,
+                "line exceeds width 40 ({} chars): {line:?}",
+                line.chars().count()
+            );
         }
     }
 

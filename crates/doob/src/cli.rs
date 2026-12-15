@@ -97,7 +97,7 @@ pub enum Commands {
         #[arg(long, value_delimiter = ',')]
         status: Option<Vec<String>>,
 
-        /// Refresh interval in seconds
+        /// Refresh interval in seconds (min 1)
         #[arg(long, default_value_t = 5)]
         interval: u64,
     },
