@@ -1,6 +1,6 @@
 use crate::context;
 use crate::models::Note;
-use crate::ports::TodoRepository;
+use crate::ports::{NewNote, TodoRepository};
 use anyhow::Result;
 
 pub async fn execute(
@@ -20,7 +20,12 @@ pub async fn execute(
     let mut notes_to_create = Vec::new();
 
     for text in content {
-        notes_to_create.push((text, project.clone(), file_path.clone(), tag_list.clone()));
+        notes_to_create.push(NewNote {
+            content: text,
+            project: project.clone(),
+            file_path: file_path.clone(),
+            tags: tag_list.clone(),
+        });
     }
 
     repo.create_notes(notes_to_create).await

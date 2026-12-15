@@ -1,6 +1,6 @@
 use crate::context;
 use crate::models::Todo;
-use crate::ports::TodoRepository;
+use crate::ports::{NewTodo, TodoRepository};
 use anyhow::Result;
 
 pub async fn execute(
@@ -23,14 +23,14 @@ pub async fn execute(
     let mut todos_to_create = Vec::new();
 
     for task in content {
-        todos_to_create.push((
-            uuid::Uuid::new_v4().to_string(),
-            task,
+        todos_to_create.push(NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: task,
             priority,
-            project.clone(),
-            file_path.clone(),
-            tag_list.clone(),
-        ));
+            project: project.clone(),
+            file_path: file_path.clone(),
+            tags: tag_list.clone(),
+        });
     }
 
     repo.create_todos(todos_to_create).await

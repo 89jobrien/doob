@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use doob_core::ids::{normalize_id, quote_record_id};
 use doob_core::models::{Note, Todo, TodoStatus};
-use doob_core::ports::TodoRepository;
+use doob_core::ports::{NewNote, NewTodo, TodoRepository};
 use doob_core::query_guard::{validate_project, validate_status};
 use uuid::Uuid;
 
@@ -37,20 +37,18 @@ impl TodoRepository for TodoRepositoryImpl {
     // ========================================================================
 
     // qual:allow(iosp) reason: "DB adapter — query construction + execution"
-    async fn create_todos(
-        &self,
-        todos: Vec<(
-            String,
-            String,
-            u8,
-            Option<String>,
-            Option<String>,
-            Vec<String>,
-        )>,
-    ) -> Result<Vec<Todo>> {
+    async fn create_todos(&self, todos: Vec<NewTodo>) -> Result<Vec<Todo>> {
         let mut created_todos = Vec::new();
 
-        for (uuid, content, priority, project, file_path, tags) in todos {
+        for NewTodo {
+            uuid,
+            content,
+            priority,
+            project,
+            file_path,
+            tags,
+        } in todos
+        {
             let mut query =
                 String::from("CREATE todo SET uuid = $uuid, content = $content, status = 'pending', priority = $priority, tags = $tags");
 
@@ -426,13 +424,16 @@ impl TodoRepository for TodoRepositoryImpl {
     // ========================================================================
 
     // qual:allow(iosp) reason: "DB adapter — query construction + execution"
-    async fn create_notes(
-        &self,
-        notes: Vec<(String, Option<String>, Option<String>, Vec<String>)>,
-    ) -> Result<Vec<Note>> {
+    async fn create_notes(&self, notes: Vec<NewNote>) -> Result<Vec<Note>> {
         let mut created_notes = Vec::new();
 
-        for (content, project, file_path, tags) in notes {
+        for NewNote {
+            content,
+            project,
+            file_path,
+            tags,
+        } in notes
+        {
             let uuid = Uuid::new_v4().to_string();
 
             let mut query =

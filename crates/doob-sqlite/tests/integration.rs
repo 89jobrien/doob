@@ -1,5 +1,5 @@
 use doob_core::models::handoff::HandoffState;
-use doob_core::ports::{HandoffRepository, HandoffSessionRepository, TodoRepository};
+use doob_core::ports::{HandoffRepository, HandoffSessionRepository, NewTodo, TodoRepository};
 use doob_sqlite::{
     create_connection, HandoffRepositoryImpl, HandoffSessionRepositoryImpl, TodoRepositoryImpl,
 };
@@ -18,17 +18,18 @@ async fn todo_crud_round_trip() {
 
     // Create
     let todos = repo
-        .create_todos(vec![(
-            "Test todo".into(),
-            uuid::Uuid::new_v4().to_string(),
-            3,
-            Some("test-project".into()),
-            None,
-            vec!["tag1".into()],
-        )])
+        .create_todos(vec![NewTodo {
+            uuid: "11111111-2222-3333-4444-555555555555".into(),
+            content: "Test todo".into(),
+            priority: 3,
+            project: Some("test-project".into()),
+            file_path: None,
+            tags: vec!["tag1".into()],
+        }])
         .await
         .expect("create");
     assert_eq!(todos.len(), 1);
+    assert_eq!(todos[0].uuid, "11111111-2222-3333-4444-555555555555");
     assert_eq!(todos[0].content, "Test todo");
     assert_eq!(todos[0].priority, 3);
 
@@ -150,22 +151,22 @@ async fn todo_search() {
     let repo = TodoRepositoryImpl::new(conn);
 
     repo.create_todos(vec![
-        (
-            "Fix the build".into(),
-            uuid::Uuid::new_v4().to_string(),
-            4,
-            Some("proj".into()),
-            None,
-            vec![],
-        ),
-        (
-            "Write docs".into(),
-            uuid::Uuid::new_v4().to_string(),
-            2,
-            Some("proj".into()),
-            None,
-            vec![],
-        ),
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "Fix the build".into(),
+            priority: 4,
+            project: Some("proj".into()),
+            file_path: None,
+            tags: vec![],
+        },
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "Write docs".into(),
+            priority: 2,
+            project: Some("proj".into()),
+            file_path: None,
+            tags: vec![],
+        },
     ])
     .await
     .expect("create");

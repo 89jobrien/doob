@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use doob_core::models::note::Note;
 use doob_core::models::todo::{Todo, TodoStatus};
-use doob_core::ports::TodoRepository;
+use doob_core::ports::{NewNote, NewTodo, TodoRepository};
 
 use crate::db::SqliteConnection;
 
@@ -117,21 +117,19 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
 
 #[async_trait]
 impl TodoRepository for TodoRepositoryImpl {
-    async fn create_todos(
-        &self,
-        todos: Vec<(
-            String,
-            String,
-            u8,
-            Option<String>,
-            Option<String>,
-            Vec<String>,
-        )>,
-    ) -> Result<Vec<Todo>> {
+    async fn create_todos(&self, todos: Vec<NewTodo>) -> Result<Vec<Todo>> {
         self.db.with_conn(|conn| {
             let mut result = Vec::new();
             let now = Utc::now().to_rfc3339();
-            for (content, uuid, priority, project, file, tags) in todos {
+            for NewTodo {
+                uuid,
+                content,
+                priority,
+                project,
+                file_path: file,
+                tags,
+            } in todos
+            {
                 let tags_json = serde_json::to_string(&tags)?;
                 conn.execute(
                     "INSERT INTO todo (uuid, content, priority, project, file_path, tags, created_at, updated_at)
@@ -494,14 +492,17 @@ impl TodoRepository for TodoRepositoryImpl {
         })
     }
 
-    async fn create_notes(
-        &self,
-        notes: Vec<(String, Option<String>, Option<String>, Vec<String>)>,
-    ) -> Result<Vec<Note>> {
+    async fn create_notes(&self, notes: Vec<NewNote>) -> Result<Vec<Note>> {
         self.db.with_conn(|conn| {
             let mut result = Vec::new();
             let now = Utc::now().to_rfc3339();
-            for (content, project, file, tags) in notes {
+            for NewNote {
+                content,
+                project,
+                file_path: file,
+                tags,
+            } in notes
+            {
                 let uuid = uuid::Uuid::new_v4().to_string();
                 let tags_json = serde_json::to_string(&tags)?;
                 conn.execute(
