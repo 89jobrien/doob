@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "algorithm": "sha256-normalized-core-contract-v1",
+  "surfaces": [
+    {
+      "name": "doob-sync/types",
+      "path": "crates/doob-sync/src/types.rs",
+      "hash": "2accd85c5307d868989df372b8e4ef53b1331454f1bf302ba835b934b19f4afc"
+    }
+  ]
+}

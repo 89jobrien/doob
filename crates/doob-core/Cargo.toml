@@ -15,6 +15,9 @@ thiserror = "2.0"
 miette = { version = "7", features = ["fancy"] }
 surrealdb = { version = "2", features = ["kv-surrealkv"], optional = true }
 
+[dev-dependencies]
+tempfile = "3"
+
 [features]
 default = ["surrealdb-backend"]
 surrealdb-backend = ["dep:surrealdb"]
