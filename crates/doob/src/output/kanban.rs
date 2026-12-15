@@ -84,9 +84,9 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
                         .as_ref()
                         .map(|t| {
                             let s = t.split(':').next_back().unwrap_or(t);
-                            s[..s.len().min(6)].to_string()
+                            s.chars().take(6).collect::<String>()
                         })
-                        .unwrap_or_else(|| todo.uuid[..6].to_string());
+                        .unwrap_or_else(|| todo.uuid.chars().take(6).collect::<String>());
                     let is_blocked = !todo.blocked_by.is_empty()
                         && todo.blocked_by.iter().any(|uid| {
                             todos.iter().any(|t| {
@@ -96,9 +96,13 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
                             })
                         });
                     let cell = if is_blocked {
-                        format!("[BLK] {}  {}", short_id, truncate(&todo.content, 10))
+                        format!(
+                            "[BLK] {}  {}",
+                            short_id,
+                            super::truncate_chars(&todo.content, 10)
+                        )
                     } else {
-                        format!("{}  {}", short_id, truncate(&todo.content, 16))
+                        format!("{}  {}", short_id, super::truncate_chars(&todo.content, 16))
                     };
                     line.push_str(&pad_cell(&cell));
                 } else {
@@ -125,18 +129,53 @@ fn status_label(status: &TodoStatus) -> &str {
     }
 }
 
-fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
+// (truncation now lives in `output::truncate_chars` — char-safe)
+
+/// Pad (or cut) a cell to exactly `CELL_WIDTH` characters.
+/// Char-counted, not bytes: multi-byte content must neither panic
+/// on slicing nor skew the column alignment math.
+fn pad_cell(s: &str) -> String {
+    let n = s.chars().count();
+    if n >= CELL_WIDTH {
+        s.chars().take(CELL_WIDTH).collect()
     } else {
-        format!("{}...", &s[..max.saturating_sub(3)])
+        format!("{}{}", s, " ".repeat(CELL_WIDTH - n))
     }
 }
 
-fn pad_cell(s: &str) -> String {
-    if s.len() >= CELL_WIDTH {
-        s[..CELL_WIDTH].to_string()
-    } else {
-        format!("{}{}", s, " ".repeat(CELL_WIDTH - s.len()))
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::render_board;
+    use crate::models::{Todo, TodoStatus};
+    use chrono::Utc;
+
+    fn unicode_todo(content: String) -> Todo {
+        Todo {
+            id: Some("todo:éééééééé".to_string()),
+            uuid: "éééééééééé".to_string(),
+            content,
+            status: TodoStatus::Pending,
+            priority: 1,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            completed_at: None,
+            due_date: None,
+            project: Some("p".to_string()),
+            project_path: None,
+            file_path: None,
+            tags: vec![],
+            metadata: None,
+            blocks: vec![],
+            blocked_by: vec![],
+        }
+    }
+
+    #[test]
+    fn render_board__unicode_content_does_not_panic() {
+        // Every byte-slicing site (short id, truncate, pad) used to
+        // panic when a cut landed inside a multi-byte codepoint.
+        let board = render_board(&[unicode_todo("é".repeat(30))], None);
+        assert!(board.contains("Pending"));
     }
 }
