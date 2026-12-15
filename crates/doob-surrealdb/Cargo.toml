@@ -14,3 +14,8 @@ anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 dirs-next = "2"
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# kv-mem backs the in-memory SurrealDB used by schema tests.
+surrealdb = { version = "2", features = ["kv-mem"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

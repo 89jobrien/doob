@@ -59,12 +59,12 @@ impl HandoffRepository for HandoffRepositoryImpl {
     }
 
     async fn create_handoff_raw(&self, sql: &str) -> Result<()> {
-        self.db.query(sql).await?;
+        self.db.query(sql).await?.check()?;
         Ok(())
     }
 
     async fn update_handoff_raw(&self, sql: &str) -> Result<()> {
-        self.db.query(sql).await?;
+        self.db.query(sql).await?.check()?;
         Ok(())
     }
 
@@ -103,7 +103,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let sql = format!(
             r#"UPDATE handoff_item MERGE {{ "status": "{status}", "updated_at": d"{now_str}"{completed_set} }} WHERE handoff_id = '{hid}'"#
         );
-        self.db.query(&sql).await?;
+        self.db.query(&sql).await?.check()?;
         Ok(())
     }
 
@@ -123,7 +123,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let update_sql = format!(
             r#"UPDATE handoff_item MERGE {{ "extra": {extra_json}, "updated_at": d"{now_str}" }} WHERE handoff_id = '{hid}'"#
         );
-        self.db.query(&update_sql).await?;
+        self.db.query(&update_sql).await?.check()?;
         Ok(())
     }
 }

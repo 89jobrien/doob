@@ -1,3 +1,14 @@
+//! SurrealDB schema initialization.
+//!
+//! Runs on every connection open. All definitions use
+//! `IF NOT EXISTS`, so re-running is idempotent and doubles as a
+//! lightweight migration mechanism for additive fields/indexes.
+//! `todo`/`note`/`archive` are SCHEMAFULL (typed fields below);
+//! `handoff_item` is deliberately SCHEMALESS because its datetime
+//! fields are injected as raw `d"…"}` literals during sync (see
+//! `commands/handoff/sync.rs`) and typed tables rejected the
+//! resulting JSON payloads.
+
 use anyhow::Result;
 use surrealdb::engine::local::Db;
 use surrealdb::Surreal;
@@ -60,7 +71,36 @@ pub async fn initialize(db: &Surreal<Db>) -> Result<()> {
         DEFINE INDEX IF NOT EXISTS idx_handoff_id      ON TABLE handoff_item COLUMNS handoff_id UNIQUE;
     "#,
     )
-    .await?;
+    .await?
+    // Without `check()`, a failing DEFINE statement would be silently
+    // dropped and surface later as inexplicable missing-table errors.
+    .check()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::initialize;
+
+    /// Guard test: schema initialization must apply cleanly against an
+    /// empty in-memory database. (Statement-level failures of the
+    /// DEFINE batch are covered by the `.check()?` call in
+    /// `initialize` itself — a silent no-op schema would surface here
+    /// as a missing-table error on the SELECT.)
+    #[tokio::test]
+    async fn initialize__applies_schema() {
+        let db = surrealdb::Surreal::new::<surrealdb::engine::local::Mem>(())
+            .await
+            .expect("mem db");
+        db.use_ns("doob").use_db("doob").await.expect("use db");
+        initialize(&db).await.expect("schema initializes");
+        let mut res = db
+            .query("SELECT * FROM todo")
+            .await
+            .expect("todo table exists after init");
+        let rows: Vec<serde_json::Value> = res.take(0).expect("empty table reads");
+        assert!(rows.is_empty());
+    }
 }

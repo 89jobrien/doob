@@ -194,7 +194,7 @@ impl TodoRepository for TodoRepositoryImpl {
             quote_record_id(&record_id),
             set_parts.join(", ")
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         // Fetch and return the updated todo
         let fetch_query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
@@ -221,7 +221,7 @@ impl TodoRepository for TodoRepositoryImpl {
 
         // Delete the todo
         let delete_query = format!("DELETE {}", quote_record_id(&record_id));
-        self.db.query(&delete_query).await?;
+        self.db.query(&delete_query).await?.check()?;
 
         Ok(())
     }
@@ -243,7 +243,7 @@ impl TodoRepository for TodoRepositoryImpl {
             "UPDATE {} SET status = 'completed', completed_at = time::now(), updated_at = time::now()",
             quote_record_id(&record_id)
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         Ok(())
     }
@@ -275,7 +275,7 @@ impl TodoRepository for TodoRepositoryImpl {
             "UPDATE {} SET status = 'pending', updated_at = time::now()",
             quote_record_id(&record_id)
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         Ok(())
     }
@@ -365,7 +365,7 @@ impl TodoRepository for TodoRepositoryImpl {
             ),
         };
 
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
         Ok(())
     }
 
@@ -375,7 +375,8 @@ impl TodoRepository for TodoRepositoryImpl {
             .bind(("uuid", uuid.to_string()))
             .bind(("blocks", blocks.to_vec()))
             .bind(("blocked_by", blocked_by.to_vec()))
-            .await?;
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -523,7 +524,7 @@ impl TodoRepository for TodoRepositoryImpl {
 
         // Delete the note
         let delete_query = format!("DELETE {}", quote_record_id(&record_id));
-        self.db.query(&delete_query).await?;
+        self.db.query(&delete_query).await?.check()?;
 
         Ok(())
     }
