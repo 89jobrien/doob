@@ -86,25 +86,25 @@ pub async fn execute(repo: &dyn TodoRepository, opts: GhSyncOptions) -> Result<(
         }
     }
 
-    render(&plans, opts.dry_run, opts.json);
+    render(&plans, opts.dry_run, opts.json)?;
     Ok(())
 }
 
 const TITLE_MAX_WIDTH: usize = 72;
 
 // qual:allow(iosp) reason: "CLI render function — output formatting with conditionals"
-fn render(plans: &[SyncPlan], dry_run: bool, json: bool) {
+fn render(plans: &[SyncPlan], dry_run: bool, json: bool) -> Result<()> {
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(plans).unwrap_or_default()
-        );
-        return;
+        // Propagate serialization failures instead of printing an
+        // empty line under `--json` (which agents would parse as
+        // "nothing synced" rather than an error).
+        println!("{}", serde_json::to_string_pretty(plans)?);
+        return Ok(());
     }
 
     if plans.is_empty() {
         println!("{}", "Nothing to sync.".dimmed());
-        return;
+        return Ok(());
     }
 
     // Group by repo (BTreeMap for stable sort order)
@@ -157,6 +157,7 @@ fn render(plans: &[SyncPlan], dry_run: bool, json: bool) {
     if dry_run {
         println!("{}", "Run with --execute to apply.".dimmed());
     }
+    Ok(())
 }
 
 fn truncate(s: &str, max: usize) -> String {

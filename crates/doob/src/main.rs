@@ -1,3 +1,13 @@
+//! `doob` binary — composition root.
+//!
+//! The only place that knows about concrete adapters: it selects the
+//! backend (compile-time features), wires it behind the `doob-core`
+//! ports, and dispatches each CLI command to a handler in
+//! `doob::commands`. Errors propagate as `anyhow` chains into
+//! `miette` reports (see `install_report_hook`); exit codes come from
+//! `doob_core::error::ExitCode`. Handlers must honor `--json` on
+//! *every* command, mutating ones included — agents parse stdout.
+
 mod error;
 
 use doob::cache;
@@ -24,6 +34,13 @@ fn install_report_hook() {
             ))
         }));
     }
+}
+
+/// Print a value as pretty JSON on stdout (the `--json` contract:
+/// stdout is machine-parseable whenever this is used).
+fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
 }
 
 #[tokio::main]
@@ -101,8 +118,17 @@ async fn run() -> Result<()> {
                 commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
                     .await?;
 
-                for todo in &todos {
-                    println!("✓ Created todo: {}", todo.content);
+                if cli.json {
+                    // Agents need the created ids/uuids — the human
+                    // checkmarks alone force a racy re-list to find them.
+                    print_json(&serde_json::json!({
+                        "count": todos.len(),
+                        "todos": &todos,
+                    }))?;
+                } else {
+                    for todo in &todos {
+                        println!("✓ Created todo: {}", todo.content);
+                    }
                 }
 
                 cache::refresh(repo).await;
@@ -125,19 +151,29 @@ async fn run() -> Result<()> {
             }
             TodoAction::Complete { ids } => {
                 let count = commands::complete::execute(repo, ids).await?;
-                println!("✓ Completed {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Completed {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
             TodoAction::Remove { ids } => {
                 let count = commands::remove::execute(repo, ids).await?;
-                println!("✓ Removed {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Removed {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
             TodoAction::Due { id, date } => {
                 commands::due::execute(repo, id.clone(), date.clone()).await?;
-                if let Some(d) = date {
+                if cli.json {
+                    print_json(&serde_json::json!({ "id": id, "due_date": date }))?;
+                } else if let Some(d) = date {
                     if d.to_lowercase() == "clear" {
                         println!("✓ Cleared due date for todo: {}", id);
                     } else {
@@ -151,7 +187,11 @@ async fn run() -> Result<()> {
             }
             TodoAction::Undo { ids } => {
                 let count = commands::undo::execute(repo, ids).await?;
-                println!("✓ Undid completion for {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Undid completion for {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
@@ -171,7 +211,11 @@ async fn run() -> Result<()> {
                     content,
                 };
                 let todo = commands::update::execute(repo, id, fields).await?;
-                println!("✓ Updated todo: {}", todo.content);
+                if cli.json {
+                    print_json(&serde_json::json!({ "todo": &todo }))?;
+                } else {
+                    println!("✓ Updated todo: {}", todo.content);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
@@ -215,8 +259,15 @@ async fn run() -> Result<()> {
                 let notes =
                     commands::note::add::execute(repo, content, project, file, tags).await?;
 
-                for note in &notes {
-                    println!("✓ Created note: {}", note.content);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "count": notes.len(),
+                        "notes": &notes,
+                    }))?;
+                } else {
+                    for note in &notes {
+                        println!("✓ Created note: {}", note.content);
+                    }
                 }
 
                 Ok(())
@@ -234,7 +285,11 @@ async fn run() -> Result<()> {
             }
             NoteAction::Remove { ids } => {
                 let count = commands::note::remove::execute(repo, ids).await?;
-                println!("✓ Removed {} note(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Removed {} note(s)", count);
+                }
                 Ok(())
             }
         },
@@ -345,7 +400,14 @@ async fn run() -> Result<()> {
                     note,
                 )
                 .await?;
-                println!("✓ Added extra to {}", handoff_id);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "handoff_id": handoff_id,
+                        "status": "extra-added",
+                    }))?;
+                } else {
+                    println!("✓ Added extra to {}", handoff_id);
+                }
                 Ok(())
             }
             HandoffAction::UpdateStatus { handoff_id, status } => {
@@ -355,7 +417,14 @@ async fn run() -> Result<()> {
                     status.clone(),
                 )
                 .await?;
-                println!("✓ Updated {} status to {}", handoff_id, status);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "handoff_id": handoff_id,
+                        "status": status,
+                    }))?;
+                } else {
+                    println!("✓ Updated {} status to {}", handoff_id, status);
+                }
                 Ok(())
             }
         },
