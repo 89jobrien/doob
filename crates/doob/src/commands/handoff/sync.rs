@@ -1,3 +1,4 @@
+use crate::ids::escape_sql_string;
 use crate::models::handoff_item::{ExtraEntry, ExtraType};
 use crate::ports::HandoffRepository;
 use anyhow::{Context, Result};
@@ -172,7 +173,7 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
                 let update_json = serde_json::to_string(&update_payload)
                     .with_context(|| "Failed to serialize update payload")?;
                 let update_json = update_json.trim_end_matches('}');
-                let hid_escaped = yaml_item.id.replace('\'', "\\'");
+                let hid_escaped = escape_sql_string(&yaml_item.id);
                 let update_sql = format!(
                     r#"UPDATE handoff_item MERGE {update_json}, "updated_at": d"{now_str}" }} WHERE handoff_id = '{hid_escaped}'"#
                 );

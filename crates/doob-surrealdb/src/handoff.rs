@@ -3,6 +3,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::Utc;
 use doob_core::error::DoobError;
+use doob_core::ids::escape_sql_string;
 use doob_core::models::handoff_item::{ExtraEntry, HandoffItem};
 use doob_core::ports::HandoffRepository;
 use doob_core::query_guard::{validate_project, validate_status};
@@ -20,7 +21,7 @@ impl HandoffRepositoryImpl {
 #[async_trait]
 impl HandoffRepository for HandoffRepositoryImpl {
     async fn get_by_handoff_id(&self, handoff_id: &str) -> Result<Option<HandoffItem>> {
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
         let sql = format!("SELECT * FROM handoff_item WHERE handoff_id = '{hid}' LIMIT 1");
         let mut result = self.db.query(&sql).await?;
         let items: Vec<HandoffItem> = result.take(0).unwrap_or_default();
@@ -78,7 +79,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
             ));
         }
 
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
 
         // Verify record exists
         let check_sql =
@@ -116,7 +117,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let mut new_extra = item.extra.clone();
         new_extra.push(entry);
 
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
         let now_str = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
         let extra_json = serde_json::to_string(&new_extra)?;
         let update_sql = format!(

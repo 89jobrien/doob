@@ -1,16 +1,18 @@
-// src/adapters/todo_repository.rs
-//
-// # TodoRepositoryImpl Adapter
-//
-// Concrete implementation of the TodoRepository port using SurrealDB.
-// This adapter encapsulates all raw SurrealDB query logic.
+//! SurrealDB `TodoRepository` adapter.
+//!
+//! Raw SurrealQL interpolation is used throughout because SurrealDB
+//! 2.x parameterized queries are unreliable (issue #6271); every
+//! interpolated value therefore goes through `doob_core::ids`
+//! (`quote_record_id` for record ids, `escape_sql_string` for string
+//! literals) or an allowlist in `doob_core::query_guard`. Never format
+//! user input into a query any other way — see `ids.rs` module docs.
 
 use crate::db::DbConnection;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use doob_core::error::DoobError;
-use doob_core::ids::{normalize_id, quote_record_id};
+use doob_core::ids::{escape_sql_string, normalize_id, quote_record_id};
 use doob_core::models::{Note, Todo, TodoStatus};
 use doob_core::ports::{NewNote, NewTodo, TodoRepository};
 use doob_core::query_guard::{validate_project, validate_status};
@@ -161,26 +163,30 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         if let Some(s) = status {
-            set_parts.push(format!("status = '{}'", s));
+            // Status is interpolated, so it must pass the allowlist
+            // here — the command layer validates too, but the adapter
+            // must not trust its callers (defense in depth).
+            validate_status(s)?;
+            set_parts.push(format!("status = '{}'", escape_sql_string(s)));
             if s == "completed" {
                 set_parts.push("completed_at = time::now()".to_string());
             }
         }
 
         if let Some(p) = project {
-            set_parts.push(format!("project = '{}'", p.replace('\'', "\\'")));
+            set_parts.push(format!("project = '{}'", escape_sql_string(p)));
         }
 
         if let Some(t) = tags {
             let tag_list: Vec<String> = t
                 .iter()
-                .map(|s| format!("'{}'", s.replace('\'', "\\'")))
+                .map(|s| format!("'{}'", escape_sql_string(s)))
                 .collect();
             set_parts.push(format!("tags = [{}]", tag_list.join(", ")));
         }
 
         if let Some(c) = content {
-            set_parts.push(format!("content = '{}'", c.replace('\'', "\\'")));
+            set_parts.push(format!("content = '{}'", escape_sql_string(c)));
         }
 
         let update_query = format!(
