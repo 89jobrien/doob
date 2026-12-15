@@ -43,6 +43,25 @@ fn cli_json_complete_returns_count() {
 }
 
 #[test]
+fn schema_works_without_a_working_database() {
+    // Discovery must not depend on storage: a bogus --db path would
+    // fail connection setup, but `schema` is static data.
+    let (out, ok) = run(
+        std::path::Path::new("/nonexistent-dir-doob-test/db"),
+        &["schema"],
+    );
+    assert!(ok, "schema must not need a DB connection: {out}");
+    let v: serde_json::Value = serde_json::from_str(&out).expect("schema emits JSON");
+    let names: Vec<&str> = v["commands"]
+        .as_array()
+        .expect("commands array")
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert!(names.contains(&"todo update"), "commands: {names:?}");
+}
+
+#[test]
 fn remove_without_yes_refuses_non_interactively() {
     use predicates::prelude::*;
 

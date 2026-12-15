@@ -96,6 +96,16 @@ async fn main() {
 async fn run() -> Result<()> {
     let cli = Cli::parse();
 
+    // `schema` is pure static data — answer it before opening any
+    // database. Agents use it for CLI discovery precisely when the
+    // DB may be broken/unconfigured; requiring a working connection
+    // first defeated the purpose.
+    if matches!(cli.command, Commands::Schema) {
+        let manifest = doob::commands::schema::build_manifest();
+        println!("{}", serde_json::to_string_pretty(&manifest)?);
+        return Ok(());
+    }
+
     // Backend selection: SQLite when compiled with --features sqlite,
     // SurrealDB when compiled with --features surrealdb (default).
     #[cfg(feature = "sqlite")]
@@ -492,10 +502,8 @@ async fn run() -> Result<()> {
             Ok(())
         }
 
-        Commands::Schema => {
-            let manifest = doob::commands::schema::build_manifest();
-            println!("{}", serde_json::to_string_pretty(&manifest)?);
-            Ok(())
-        }
+        // `Commands::Schema` is handled before backend connection
+        // setup above and never reaches this dispatch.
+        Commands::Schema => unreachable!("schema handled before DB connection"),
     }
 }
