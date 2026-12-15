@@ -52,6 +52,33 @@ pub fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
+/// Usable identifier for a row: the record-id suffix when the backend
+/// assigned one (`todo:abc123` → `abc123`, which `complete`/`remove`
+/// accept via normalization), else the first 8 chars of the uuid.
+/// Human list/search output must always show this — an ordinal
+/// (`1.`, `2.`, …) looks actionable but completes nothing.
+pub fn display_id(id: Option<&String>, uuid: &str) -> String {
+    match id {
+        Some(full) => full.split(':').next_back().unwrap_or(full).to_string(),
+        None => short_id(uuid),
+    }
+}
+
+/// Indented `Due:` line for a todo, with an `OVERDUE` flag for active
+/// items past their due date. Returns `None` when no due date is set.
+pub fn due_line(todo: &crate::models::Todo) -> Option<String> {
+    let due = todo.due_date?;
+    let overdue = matches!(
+        todo.status,
+        crate::models::TodoStatus::Pending | crate::models::TodoStatus::InProgress
+    ) && due < chrono::Utc::now();
+    Some(format!(
+        "   Due: {}{}\n",
+        due.format("%Y-%m-%d"),
+        if overdue { " OVERDUE" } else { "" }
+    ))
+}
+
 pub use note_human::format_notes as format_notes_human;
 pub use note_json::format_notes as format_notes_json;
 
