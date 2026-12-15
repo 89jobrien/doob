@@ -215,7 +215,7 @@ fn handle_normal(app: &mut App, code: KeyCode) {
             app.last_key = None;
         }
         KeyCode::Char('q') | KeyCode::Esc => {
-            app.should_quit = true;
+            app.request_quit();
         }
         _ => {
             app.last_key = Some(code);
@@ -300,7 +300,7 @@ fn handle_overlay(app: &mut App, code: KeyCode) {
             app.status_message = Some("Note: ".to_string());
         }
         KeyCode::Char('q') => {
-            app.should_quit = true;
+            app.request_quit();
         }
         _ => {}
     }
@@ -324,14 +324,18 @@ fn handle_input_note(app: &mut App, code: KeyCode) {
     match code {
         KeyCode::Enter => {
             let text = app.input_buf.trim().to_string();
+            let mut err_msg: Option<String> = None;
             if !text.is_empty() {
                 if let Some(id) = app.selected_id().map(|s| s.to_string()) {
-                    let _ = actions::add_note(&app.data.handoff_path, &id, &text);
+                    match actions::add_note(&app.data.handoff_path, &id, &text) {
+                        Ok(()) => app.mark_dirty(),
+                        Err(e) => err_msg = Some(format!("doob error: {e}")),
+                    }
                 }
             }
             app.mode = Mode::Normal;
             app.input_buf.clear();
-            app.status_message = None;
+            app.status_message = err_msg;
         }
         KeyCode::Esc => {
             app.mode = Mode::Normal;
@@ -370,23 +374,34 @@ fn handle_search(app: &mut App, code: KeyCode) {
 }
 
 fn commit_status(app: &mut App, status: &str) {
+    let mut err_msg: Option<String> = None;
     if let Some(id) = app.selected_id().map(|s| s.to_string()) {
         let path = app.data.handoff_path.clone();
-        let _ = actions::set_status(&path, &id, status);
-        // Update in-memory state
-        if let Some(idx) = app.selected_item_index() {
-            if let Some(item) = app.data.items.get_mut(idx) {
-                item.status = status.to_string();
+        // Surface subprocess failures instead of swallowing them and
+        // updating the UI anyway — a failed `doob` call previously
+        // looked exactly like a successful status change.
+        match actions::set_status(&path, &id, status) {
+            Ok(()) => {
+                app.mark_dirty();
+                // Update in-memory state
+                if let Some(idx) = app.selected_item_index() {
+                    if let Some(item) = app.data.items.get_mut(idx) {
+                        item.status = status.to_string();
+                    }
+                }
+                // After status change the item may move columns — re-sync
+                let new_col = match status {
+                    "done" => Column::Done,
+                    "parked" | "waiting" => Column::Waiting,
+                    _ => Column::Active,
+                };
+                app.active_col = new_col;
+            }
+            Err(e) => {
+                err_msg = Some(format!("doob error: {e}"));
             }
         }
-        // After status change the item may move columns — re-sync
-        let new_col = match status {
-            "done" => Column::Done,
-            "parked" | "waiting" => Column::Waiting,
-            _ => Column::Active,
-        };
-        app.active_col = new_col;
     }
     app.mode = Mode::Normal;
-    app.status_message = None;
+    app.status_message = err_msg;
 }
