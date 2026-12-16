@@ -1,7 +1,8 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
 use common::setup_test_db;
-use doob::commands::update::{execute, UpdateFields};
+use doob::commands::update::{UpdateFields, execute};
 use doob::ports::TodoRepository;
 
 #[tokio::test]

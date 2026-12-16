@@ -184,7 +184,7 @@ async fn run() -> Result<()> {
                 let todos = commands::list::execute(repo, status, project, limit).await?;
 
                 if cli.json {
-                    println!("{}", output::format_json(&todos));
+                    println!("{}", output::format_json(&todos)?);
                 } else {
                     println!("{}", output::format_human(&todos));
                 }
@@ -265,7 +265,7 @@ async fn run() -> Result<()> {
             TodoAction::Deps { id } => {
                 let view = commands::deps::execute(repo, id).await?;
                 if cli.json {
-                    println!("{}", output::deps_json(&view));
+                    println!("{}", output::deps_json(&view)?);
                 } else {
                     println!("{}", output::deps_human(&view));
                 }
@@ -319,7 +319,7 @@ async fn run() -> Result<()> {
                 let notes = commands::note::list::execute(repo, project, limit).await?;
 
                 if cli.json {
-                    println!("{}", output::format_notes_json(&notes));
+                    println!("{}", output::format_notes_json(&notes)?);
                 } else {
                     println!("{}", output::format_notes_human(&notes));
                 }
@@ -362,7 +362,7 @@ async fn run() -> Result<()> {
             let results =
                 commands::search::execute(repo, query.clone(), search_type, project).await?;
             if cli.json {
-                println!("{}", output::search_json::format_results(&results, &query));
+                println!("{}", output::search_json::format_results(&results, &query)?);
             } else {
                 println!("{}", output::search_human::format_results(&results));
             }
@@ -372,7 +372,7 @@ async fn run() -> Result<()> {
         Commands::Stats { project, window } => {
             let stats = commands::stats::execute(repo, project, window).await?;
             if cli.json {
-                println!("{}", output::stats_json::format_stats(&stats));
+                println!("{}", output::stats_json::format_stats(&stats)?);
             } else {
                 println!("{}", output::stats_human::format_stats(&stats));
             }
@@ -394,7 +394,7 @@ async fn run() -> Result<()> {
                         commands::archive::run::execute(archive_repo, older_than, apply, project)
                             .await?;
                     if cli.json {
-                        println!("{}", output::archive_json::format_run_result(&result));
+                        println!("{}", output::archive_json::format_run_result(&result)?);
                     } else {
                         println!("{}", output::archive_human::format_run_result(&result));
                     }
@@ -404,7 +404,7 @@ async fn run() -> Result<()> {
                     let archived =
                         commands::archive::list::execute(archive_repo, project, limit).await?;
                     if cli.json {
-                        println!("{}", output::archive_json::format_list(&archived));
+                        println!("{}", output::archive_json::format_list(&archived)?);
                     } else {
                         println!("{}", output::archive_human::format_list(&archived));
                     }

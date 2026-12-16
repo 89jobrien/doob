@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 // tests/sync_domain_test.rs
 #![allow(non_snake_case)]
 

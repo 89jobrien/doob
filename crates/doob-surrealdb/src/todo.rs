@@ -8,7 +8,7 @@
 //! user input into a query any other way — see `ids.rs` module docs.
 
 use crate::db::DbConnection;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use doob_core::error::DoobError;
@@ -52,8 +52,9 @@ impl TodoRepository for TodoRepositoryImpl {
             tags,
         } in todos
         {
-            let mut query =
-                String::from("CREATE todo SET uuid = $uuid, content = $content, status = 'pending', priority = $priority, tags = $tags");
+            let mut query = String::from(
+                "CREATE todo SET uuid = $uuid, content = $content, status = 'pending', priority = $priority, tags = $tags",
+            );
 
             if project.is_some() {
                 query.push_str(", project = $project");

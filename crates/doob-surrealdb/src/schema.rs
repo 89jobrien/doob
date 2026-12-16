@@ -10,8 +10,8 @@
 //! resulting JSON payloads.
 
 use anyhow::Result;
-use surrealdb::engine::local::Db;
 use surrealdb::Surreal;
+use surrealdb::engine::local::Db;
 
 pub async fn initialize(db: &Surreal<Db>) -> Result<()> {
     db.query(

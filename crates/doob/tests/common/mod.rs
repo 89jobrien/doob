@@ -1,7 +1,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use doob::adapters::{ArchiveRepositoryImpl, TodoRepositoryImpl};
-use doob::db::{create_connection, DbConnection};
+use doob::db::{DbConnection, create_connection};
 use doob::models::{ArchivedTodo, Note, Todo};
 use doob::ports::{ArchiveRepository, NewNote, NewTodo, TodoRepository};
 use std::ops::Deref;

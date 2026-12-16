@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use assert_cmd::Command;
 
 fn run(db: &std::path::Path, args: &[&str]) -> (String, bool) {

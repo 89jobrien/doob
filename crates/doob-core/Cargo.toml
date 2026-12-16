@@ -22,3 +22,6 @@ tempfile.workspace = true
 [features]
 default = ["surrealdb-backend"]
 surrealdb-backend = ["dep:surrealdb"]
+
+[lints]
+workspace = true

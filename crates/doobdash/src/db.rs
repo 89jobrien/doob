@@ -70,8 +70,8 @@ impl TodoStore for SurrealKvAdapter {
 
 #[allow(dead_code)]
 async fn list_todos_async(db_path: &std::path::Path) -> Result<Vec<DbTodo>> {
-    use surrealdb::engine::local::SurrealKv;
     use surrealdb::Surreal;
+    use surrealdb::engine::local::SurrealKv;
 
     let db = Surreal::new::<SurrealKv>(db_path).await?;
     // Must match the doob binary's selection in

@@ -1,5 +1,6 @@
 use crate::app::{App, Column, Mode, Tab};
 use ratatui::{
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     symbols,
@@ -8,7 +9,6 @@ use ratatui::{
         BarChart, Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar,
         ScrollbarOrientation, ScrollbarState, Wrap,
     },
-    Frame,
 };
 
 // ---------------------------------------------------------------------------

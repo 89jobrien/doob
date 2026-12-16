@@ -19,3 +19,6 @@ dirs-next.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { version = "1", features = ["rt", "macros"] }
+
+[lints]
+workspace = true

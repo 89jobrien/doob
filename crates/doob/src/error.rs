@@ -1,1 +1,1 @@
-pub use doob_core::error::{report, ExitCode};
+pub use doob_core::error::{ExitCode, report};

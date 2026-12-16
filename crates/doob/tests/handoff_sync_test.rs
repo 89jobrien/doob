@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use doob::adapters::HandoffRepositoryImpl;
 use doob::db::create_connection;
 use doob::ports::HandoffRepository;

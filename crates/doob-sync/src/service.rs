@@ -324,8 +324,8 @@ mod tests {
     fn test_sync_todos_checks_availability_once() {
         // This test verifies the optimization: sync_todos should check availability
         // once upfront, not N times (which would spawn N subprocesses for CLI adapters)
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         struct CountingMockTracker {
             should_be_available: bool,

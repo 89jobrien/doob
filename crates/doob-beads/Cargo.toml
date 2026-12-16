@@ -8,3 +8,6 @@ rust-version.workspace = true
 [dependencies]
 doob-sync = { path = "../doob-sync" }
 chrono.workspace = true
+
+[lints]
+workspace = true
