@@ -95,15 +95,8 @@
                 <td><code>doob-sync</code></td>
                 <td>The provider-neutral domain for pushing todos to external issue trackers: serializable sync types, capability-oriented provider traits, and <code>SyncService</code>. No workspace dependencies.</td>
                 <td>
-                  <span class="pill pill-shipped">Domain</span> the types and the Beads integration are implemented and unit-tested.
+                  <span class="pill pill-shipped">Domain</span> the types are implemented and unit-tested.
                   <br><span class="pill pill-notwired">Not wired</span> the provider framework is not connected to any <code>doob</code> CLI command, and there are no active GitHub, Linear, Jira, or bidirectional providers in this workspace.
-                </td>
-              </tr>
-              <tr>
-                <td><code>doob-beads</code></td>
-                <td>A synchronous adapter from <code>doob-sync</code> to the external Beads <code>bd</code> command-line tool. Depends on <code>doob-sync</code> only.</td>
-                <td>
-                  <span class="pill pill-experimental">Not active in the CLI</span> the main crate re-exports the adapter, but no current command constructs a <code>SyncService</code> with it.
                 </td>
               </tr>
               <tr>

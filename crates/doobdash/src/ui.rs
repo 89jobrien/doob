@@ -1,5 +1,6 @@
 use crate::app::{App, Column, Mode, Tab};
 use ratatui::{
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     symbols,
@@ -8,7 +9,6 @@ use ratatui::{
         BarChart, Block, Borders, List, ListItem, ListState, Paragraph, Scrollbar,
         ScrollbarOrientation, ScrollbarState, Wrap,
     },
-    Frame,
 };
 
 // ---------------------------------------------------------------------------
@@ -596,7 +596,7 @@ fn render_help_tab(frame: &mut Frame, area: Rect) {
         help_row("Space", "Enter space leader (action mode)"),
         help_row("Space s", "Set status (o=open d=done p=parked b=blocked)"),
         help_row("Space n", "Add note to selected item"),
-        help_row("Space w", "Save + sync to doob"),
+        help_row("Space w", "Save + sync to doob (exits)"),
         help_row("Space /", "Search / filter items"),
         help_row("Space 1-5", "Switch tabs"),
         help_row("Space ?", "Help tab"),
@@ -653,11 +653,14 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
     };
 
     // Show status_message override if set
-    let display = if let Some(ref msg) = app.status_message {
+    let mut display = if let Some(ref msg) = app.status_message {
         msg.as_str().to_owned()
     } else {
         hint
     };
+    if app.dirty {
+        display.push_str("  ● unsaved (Space w to sync)");
+    }
 
     let footer_style = match app.mode {
         Mode::Search => Style::default().fg(C_ACTIVE),

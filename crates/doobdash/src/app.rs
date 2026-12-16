@@ -1,3 +1,13 @@
+//! TUI application state: mode machine, per-column selection,
+//! search filtering, and save/dirty tracking.
+//!
+//! Save model: status/note actions apply to the DB immediately via
+//! `doob` subprocesses (see `actions.rs`), but HANDOFF.yaml only
+//! picks those changes up on the next `doob handoff sync`. `dirty`
+//! tracks "DB changed, YAML not yet synced" so quitting can warn
+//! instead of silently leaving the file stale (Space-w = save+sync,
+//! which exits the TUI).
+
 use crate::data::HandoffData;
 use crossterm::event::KeyCode;
 
@@ -107,6 +117,10 @@ pub struct App {
     pub status_message: Option<String>,
     pub should_quit: bool,
     pub should_save: bool,
+    /// DB-side changes exist that HANDOFF.yaml hasn't synced yet.
+    pub dirty: bool,
+    /// First `q` while dirty has been pressed; second `q` quits anyway.
+    pub quit_confirm_pending: bool,
     // --- new fields ---
     pub active_tab: Tab,
     pub active_col: Column,
@@ -142,6 +156,8 @@ impl App {
             status_message: None,
             should_quit: false,
             should_save: false,
+            dirty: false,
+            quit_confirm_pending: false,
             active_tab: Tab::Items,
             active_col: Column::Active,
             search_query: String::new(),
@@ -158,6 +174,30 @@ impl App {
             db_search: String::new(),
             db_load_requested: false,
         }
+    }
+
+    /// Record a DB-side change that HANDOFF.yaml has not synced yet.
+    /// Re-arms the quit guard: a fresh change always takes two `q`
+    /// presses to abandon.
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.quit_confirm_pending = false;
+    }
+
+    /// Quit request with dirty guard. Returns true when the app
+    /// should actually exit. While dirty, the first press only warns
+    /// (via `status_message`); the second press quits anyway —
+    /// discarding the pending YAML sync, which the user was warned about.
+    pub fn request_quit(&mut self) -> bool {
+        if self.dirty && !self.quit_confirm_pending {
+            self.quit_confirm_pending = true;
+            self.status_message = Some(
+                "Unsaved sync changes — Space w saves+syncs, press q again to quit anyway".into(),
+            );
+            return false;
+        }
+        self.should_quit = true;
+        true
     }
 
     // ---- column-aware navigation ----
@@ -340,6 +380,7 @@ impl App {
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
     use crate::data::{HandoffData, YamlItem};
@@ -507,6 +548,41 @@ mod tests {
         app.db_search = "doob".into();
         assert_eq!(app.db_filtered().len(), 1);
         assert_eq!(app.db_filtered()[0].id, "t1");
+    }
+
+    #[test]
+    fn request_quit__dirty_requires_second_press() {
+        let mut app = make_app(1);
+        app.mark_dirty();
+        assert!(!app.request_quit(), "first q must not quit while dirty");
+        assert!(app.quit_confirm_pending);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.contains("Unsaved")),
+            "user must be told why: {:?}",
+            app.status_message
+        );
+        assert!(app.request_quit(), "second press quits anyway");
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn request_quit__clean_app_quits_immediately() {
+        let mut app = make_app(1);
+        assert!(!app.dirty);
+        assert!(app.request_quit());
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn mark_dirty__resets_quit_confirmation() {
+        let mut app = make_app(1);
+        app.mark_dirty();
+        assert!(!app.request_quit());
+        assert!(app.quit_confirm_pending);
+        app.mark_dirty();
+        assert!(!app.quit_confirm_pending, "new change re-arms the guard");
     }
 
     #[test]

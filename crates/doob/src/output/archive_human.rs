@@ -11,7 +11,11 @@ pub fn format_run_result(result: &ArchiveRunResult) -> String {
             result.candidates.len()
         );
         for todo in &result.candidates {
-            out.push_str(&format!("  [{}] {}\n", &todo.uuid[..8], todo.content));
+            out.push_str(&format!(
+                "  [{}] {}\n",
+                super::short_id(&todo.uuid),
+                todo.content
+            ));
             if let Some(ref proj) = todo.project {
                 out.push_str(&format!("       project: {}\n", proj));
             }
@@ -34,7 +38,7 @@ pub fn format_list(todos: &[ArchivedTodo]) -> String {
             .id
             .as_ref()
             .map(|t| t.split(':').next_back().unwrap_or(t).to_string())
-            .unwrap_or_else(|| todo.uuid[..8].to_string());
+            .unwrap_or_else(|| super::short_id(&todo.uuid));
 
         out.push_str(&format!(
             "  {}  [{}] {}\n",

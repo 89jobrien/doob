@@ -52,6 +52,12 @@ pub fn has_issue(map: &StateMap, uuid: &str) -> bool {
     map.contains_key(uuid)
 }
 
+/// Remove an entry (e.g. after its issue was closed or tombstoned).
+/// No-op if the uuid is absent.
+pub fn remove(map: &mut StateMap, uuid: &str) {
+    map.remove(uuid);
+}
+
 /// Insert or update an entry.
 pub fn upsert(map: &mut StateMap, uuid: &str, repo: &str, issue_number: u64) {
     map.insert(
@@ -78,6 +84,17 @@ mod tests {
         assert!(!has_issue(&map, "uuid-1"));
         upsert(&mut map, "uuid-1", "joe/minibox", 7);
         assert!(has_issue(&map, "uuid-1"));
+    }
+
+    #[test]
+    fn remove_clears_issue() {
+        let mut map = StateMap::new();
+        upsert(&mut map, "uuid-1", "joe/minibox", 7);
+        assert!(has_issue(&map, "uuid-1"));
+        remove(&mut map, "uuid-1");
+        assert!(!has_issue(&map, "uuid-1"));
+        // Removing an absent uuid is a no-op, not an error.
+        remove(&mut map, "uuid-1");
     }
 
     #[test]

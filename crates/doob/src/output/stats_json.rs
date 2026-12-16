@@ -1,7 +1,7 @@
 use crate::commands::stats::StatsResult;
 use serde_json::json;
 
-pub fn format_stats(stats: &StatsResult) -> String {
+pub fn format_stats(stats: &StatsResult) -> Result<String, serde_json::Error> {
     let output = json!({
         "project": stats.project,
         "window_days": stats.window_days,
@@ -20,5 +20,5 @@ pub fn format_stats(stats: &StatsResult) -> String {
             "completed": stats.completed_window,
         }
     });
-    serde_json::to_string_pretty(&output).unwrap()
+    serde_json::to_string_pretty(&output)
 }

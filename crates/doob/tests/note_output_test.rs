@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use chrono::Utc;
 use doob::models::Note;
 
@@ -31,7 +32,7 @@ fn test_note_human_format_with_note() {
 #[test]
 fn test_format_notes_empty_json() {
     use serde_json::Value;
-    let json = doob::output::format_notes_json(&[]);
+    let json = doob::output::format_notes_json(&[]).expect("serializing notes should succeed");
     let parsed: Value = serde_json::from_str(&json).expect("Invalid JSON");
     assert_eq!(parsed["count"], 0);
     assert!(parsed["notes"].is_array());
@@ -42,7 +43,7 @@ fn test_format_notes_empty_json() {
 fn test_note_json_format_with_notes() {
     use serde_json::Value;
     let note = make_note("Test note content");
-    let json = doob::output::format_notes_json(&[note]);
+    let json = doob::output::format_notes_json(&[note]).expect("serializing notes should succeed");
     let parsed: Value = serde_json::from_str(&json).expect("Invalid JSON");
     assert_eq!(parsed["count"], 1);
     assert_eq!(parsed["notes"][0]["content"], "Test note content");

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
 use common::setup_test_db;
@@ -75,4 +76,7 @@ async fn test_undo_completed_todo_resets_to_pending() {
     let mut res2 = db.query(&query).await.unwrap();
     let todos2: Vec<doob::models::Todo> = res2.take(0).unwrap();
     assert_eq!(todos2[0].status, doob::models::TodoStatus::Pending);
+    // Undo must also clear completed_at (parity with SQLite), or stats
+    // keeps counting this todo's completion duration forever.
+    assert_eq!(todos2[0].completed_at, None);
 }

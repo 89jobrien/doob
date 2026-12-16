@@ -1,7 +1,8 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use doob_core::models::handoff::HandoffState;
-use doob_core::ports::{HandoffRepository, HandoffSessionRepository, TodoRepository};
+use doob_core::ports::{HandoffRepository, HandoffSessionRepository, NewTodo, TodoRepository};
 use doob_sqlite::{
-    create_connection, HandoffRepositoryImpl, HandoffSessionRepositoryImpl, TodoRepositoryImpl,
+    HandoffRepositoryImpl, HandoffSessionRepositoryImpl, TodoRepositoryImpl, create_connection,
 };
 use tempfile::tempdir;
 
@@ -18,17 +19,18 @@ async fn todo_crud_round_trip() {
 
     // Create
     let todos = repo
-        .create_todos(vec![(
-            "Test todo".into(),
-            uuid::Uuid::new_v4().to_string(),
-            3,
-            Some("test-project".into()),
-            None,
-            vec!["tag1".into()],
-        )])
+        .create_todos(vec![NewTodo {
+            uuid: "11111111-2222-3333-4444-555555555555".into(),
+            content: "Test todo".into(),
+            priority: 3,
+            project: Some("test-project".into()),
+            file_path: None,
+            tags: vec!["tag1".into()],
+        }])
         .await
         .expect("create");
     assert_eq!(todos.len(), 1);
+    assert_eq!(todos[0].uuid, "11111111-2222-3333-4444-555555555555");
     assert_eq!(todos[0].content, "Test todo");
     assert_eq!(todos[0].priority, 3);
 
@@ -150,22 +152,22 @@ async fn todo_search() {
     let repo = TodoRepositoryImpl::new(conn);
 
     repo.create_todos(vec![
-        (
-            "Fix the build".into(),
-            uuid::Uuid::new_v4().to_string(),
-            4,
-            Some("proj".into()),
-            None,
-            vec![],
-        ),
-        (
-            "Write docs".into(),
-            uuid::Uuid::new_v4().to_string(),
-            2,
-            Some("proj".into()),
-            None,
-            vec![],
-        ),
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "Fix the build".into(),
+            priority: 4,
+            project: Some("proj".into()),
+            file_path: None,
+            tags: vec![],
+        },
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "Write docs".into(),
+            priority: 2,
+            project: Some("proj".into()),
+            file_path: None,
+            tags: vec![],
+        },
     ])
     .await
     .expect("create");
@@ -240,4 +242,120 @@ async fn session_state_save_load() {
     // Missing project returns None
     let missing = repo.load_state("nope").await.expect("load");
     assert!(missing.is_none());
+}
+
+#[tokio::test]
+async fn corrupt_status_surfaces_as_error() {
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+
+    repo.create_todos(vec![NewTodo {
+        uuid: uuid::Uuid::new_v4().to_string(),
+        content: "x".into(),
+        priority: 1,
+        project: None,
+        file_path: None,
+        tags: vec![],
+    }])
+    .await
+    .expect("create");
+
+    conn.with_conn(|c| {
+        c.execute("UPDATE todo SET status = 'bogus'", [])
+            .expect("corrupt the row directly");
+        Ok(())
+    })
+    .expect("with_conn");
+
+    let result = repo.list_todos(None, None, None).await;
+    assert!(
+        result.is_err(),
+        "corrupt rows must error, not be coerced to Pending"
+    );
+}
+
+#[tokio::test]
+async fn corrupt_tags_json_surfaces_as_error() {
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+
+    repo.create_todos(vec![NewTodo {
+        uuid: uuid::Uuid::new_v4().to_string(),
+        content: "x".into(),
+        priority: 1,
+        project: None,
+        file_path: None,
+        tags: vec!["a".into()],
+    }])
+    .await
+    .expect("create");
+
+    conn.with_conn(|c| {
+        c.execute("UPDATE todo SET tags = 'not json'", [])
+            .expect("corrupt the row directly");
+        Ok(())
+    })
+    .expect("with_conn");
+
+    let result = repo.list_todos(None, None, None).await;
+    assert!(
+        result.is_err(),
+        "corrupt JSON columns must error, not become empty vecs"
+    );
+}
+
+#[tokio::test]
+async fn parity_complete_nonexistent_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.complete_todo("todo:999999").await.is_err());
+}
+
+#[tokio::test]
+async fn parity_delete_nonexistent_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.delete_todo("todo:999999").await.is_err());
+}
+
+#[tokio::test]
+async fn parity_undo_pending_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    let t = repo
+        .create_todos(vec![NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "x".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        }])
+        .await
+        .unwrap();
+    assert!(repo.undo_todo(t[0].id.as_ref().unwrap()).await.is_err());
+}
+
+#[tokio::test]
+async fn parity_due_rejects_garbage() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    let t = repo
+        .create_todos(vec![NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "x".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        }])
+        .await
+        .unwrap();
+    assert!(
+        repo.set_due_date(t[0].id.as_ref().unwrap(), Some("not-a-date"))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn parity_link_deps_nonexistent_uuid_errors() {
+    let repo = TodoRepositoryImpl::new(test_conn());
+    assert!(repo.link_deps("no-such-uuid", &[], &[]).await.is_err());
 }

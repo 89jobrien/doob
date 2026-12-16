@@ -31,6 +31,27 @@ use crate::models::{ArchivedTodo, Note, Todo};
 use anyhow::Result;
 use async_trait::async_trait;
 
+/// Fields for creating a new todo. Named fields (not a positional tuple) so
+/// adapters cannot silently swap `uuid` and `content`.
+#[derive(Debug, Clone)]
+pub struct NewTodo {
+    pub uuid: String,
+    pub content: String,
+    pub priority: u8,
+    pub project: Option<String>,
+    pub file_path: Option<String>,
+    pub tags: Vec<String>,
+}
+
+/// Fields for creating a new note.
+#[derive(Debug, Clone)]
+pub struct NewNote {
+    pub content: String,
+    pub project: Option<String>,
+    pub file_path: Option<String>,
+    pub tags: Vec<String>,
+}
+
 /// TodoRepository port: Abstraction for all todo and note persistence operations.
 ///
 /// This trait defines all database operations needed by commands. Implementations
@@ -42,17 +63,7 @@ pub trait TodoRepository: Send + Sync {
     // ========================================================================
 
     /// Create one or more todos
-    async fn create_todos(
-        &self,
-        todos: Vec<(
-            String,
-            String,
-            u8,
-            Option<String>,
-            Option<String>,
-            Vec<String>,
-        )>,
-    ) -> Result<Vec<Todo>>;
+    async fn create_todos(&self, todos: Vec<NewTodo>) -> Result<Vec<Todo>>;
 
     /// Retrieve a single todo by ID
     async fn get_todo(&self, record_id: &str) -> Result<Option<Todo>>;
@@ -115,10 +126,7 @@ pub trait TodoRepository: Send + Sync {
     // ========================================================================
 
     /// Create one or more notes
-    async fn create_notes(
-        &self,
-        notes: Vec<(String, Option<String>, Option<String>, Vec<String>)>,
-    ) -> Result<Vec<Note>>;
+    async fn create_notes(&self, notes: Vec<NewNote>) -> Result<Vec<Note>>;
 
     /// Retrieve a single note by ID
     async fn get_note(&self, record_id: &str) -> Result<Option<Note>>;

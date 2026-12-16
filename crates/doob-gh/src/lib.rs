@@ -4,6 +4,7 @@ pub mod mapper;
 pub mod state;
 
 use anyhow::Result;
+use doob_core::error::DoobError;
 use doob_core::models::Todo;
 use serde::Serialize;
 
@@ -30,11 +31,27 @@ pub fn issue_body(todo: &Todo) -> String {
 /// `action` is "add", "complete", or "remove".
 /// Returns `Some(SyncPlan)` if an action was taken or planned, `None` if skipped.
 pub fn sync_todo(todo: &Todo, action: &str, dry_run: bool) -> Result<Option<SyncPlan>> {
+    // Validate before touching config/state: an unknown action is a
+    // caller bug and must error deterministically (it used to
+    // eprintln + Ok(None) *after* loading config, so automation saw
+    // exit 0 whether or not a config even existed).
+    if !matches!(action, "add" | "complete" | "remove") {
+        return Err(DoobError::InvalidInput {
+            message: format!(
+                "unknown gh-sync action '{action}' (expected add, complete, or remove)"
+            ),
+        }
+        .into());
+    }
+
     let cfg = match config::load()? {
         Some(c) => c,
         None => {
-            eprintln!("gh-sync: no config at ~/.config/doob/gh-sync.toml — skipping");
-            return Ok(None);
+            return Err(DoobError::InvalidInput {
+                message: "no gh-sync config at ~/.config/doob/gh-sync.toml — create it with:\n[github]\nowner = \"<you>\""
+                    .to_string(),
+            }
+            .into());
         }
     };
 
@@ -98,6 +115,13 @@ pub fn sync_todo(todo: &Todo, action: &str, dry_run: bool) -> Result<Option<Sync
                 }));
             }
             github::close_issue(&entry.repo, entry.issue_number)?;
+            // The issue is closed; drop the stale state entry so it
+            // is not re-closed (and `has_issue` stays truthful) on the
+            // next sync. If this save fails the close already
+            // happened remotely — the error propagates so the caller
+            // knows state may be stale.
+            state::remove(&mut state, &todo.uuid);
+            state::save(&state)?;
             Ok(Some(SyncPlan {
                 repo: entry.repo,
                 action: "close".into(),
@@ -128,6 +152,8 @@ pub fn sync_todo(todo: &Todo, action: &str, dry_run: bool) -> Result<Option<Sync
                 entry.issue_number,
                 "This todo was removed from doob without being completed.",
             )?;
+            state::remove(&mut state, &todo.uuid);
+            state::save(&state)?;
             Ok(Some(SyncPlan {
                 repo: entry.repo,
                 action: "tombstone".into(),
@@ -136,10 +162,8 @@ pub fn sync_todo(todo: &Todo, action: &str, dry_run: bool) -> Result<Option<Sync
                 issue_number: Some(entry.issue_number),
             }))
         }
-        _ => {
-            eprintln!("gh-sync: unknown action '{}' — skipping", action);
-            Ok(None)
-        }
+        // Unreachable: action is validated at function entry.
+        _ => unreachable!("action validated at sync_todo entry"),
     }
 }
 
@@ -168,6 +192,19 @@ mod tests {
             blocks: vec![],
             blocked_by: vec![],
         }
+    }
+
+    #[test]
+    fn sync_todo_unknown_action_bails() {
+        // Unknown actions used to eprintln + Ok(None) after loading
+        // config — hooks/automation saw success. Validation now
+        // happens first and errors regardless of local config state.
+        let todo = fake_todo("11111111-2222-3333-4444-555555555555", "Task");
+        let result = sync_todo(&todo, "bogus", true);
+        assert!(
+            result.is_err(),
+            "unknown action must error, got: {result:?}"
+        );
     }
 
     #[test]

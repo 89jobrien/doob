@@ -23,9 +23,9 @@
 //
 // ```rust
 // use doob::sync::domain::{SyncService, SyncableTodo, TodoStatus};
-// use doob::sync::adapters::BeadsAdapter;
+// use doob::sync::adapters::ExampleAdapter;
 //
-// let service = SyncService::new(BeadsAdapter::new());
+// let service = SyncService::new(ExampleAdapter::new());
 //
 // // Single sync
 // let todo = SyncableTodo { /* ... */ };
@@ -39,7 +39,7 @@
 // ## Design Notes
 //
 // - Generic over `T: MinimalIssueTracker` (dependency inversion)
-// - No knowledge of concrete adapters (BeadsAdapter, etc.)
+// - No knowledge of concrete adapters
 // - Pure domain logic - no HTTP, CLI, or database code
 
 use crate::traits::MinimalIssueTracker;
@@ -324,8 +324,8 @@ mod tests {
     fn test_sync_todos_checks_availability_once() {
         // This test verifies the optimization: sync_todos should check availability
         // once upfront, not N times (which would spawn N subprocesses for CLI adapters)
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         struct CountingMockTracker {
             should_be_available: bool,

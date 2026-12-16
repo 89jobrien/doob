@@ -1,8 +1,9 @@
 [package]
 name = "doobdash"
-version = "0.1.0"
-edition = "2021"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 
 [[bin]]
 name = "doobdash"
@@ -11,13 +12,17 @@ path = "src/main.rs"
 [dependencies]
 ratatui = "0.29"
 crossterm = "0.28"
-tokio = { version = "1", features = ["full"] }
-serde = { version = "1", features = ["derive"] }
-serde_yaml = "0.9"
-anyhow = "1"
-surrealdb = { version = "2", features = ["kv-surrealkv"] }
-serde_json = "1"
-dirs-next = "2"
+tokio.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+anyhow.workspace = true
+surrealdb.workspace = true
+serde_json.workspace = true
+dirs-next.workspace = true
+doob-core = { path = "../doob-core" }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
+
+[lints]
+workspace = true

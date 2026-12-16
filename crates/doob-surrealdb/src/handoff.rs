@@ -1,7 +1,9 @@
 use crate::db::DbConnection;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use chrono::Utc;
+use doob_core::error::DoobError;
+use doob_core::ids::escape_sql_string;
 use doob_core::models::handoff_item::{ExtraEntry, HandoffItem};
 use doob_core::ports::HandoffRepository;
 use doob_core::query_guard::{validate_project, validate_status};
@@ -19,7 +21,7 @@ impl HandoffRepositoryImpl {
 #[async_trait]
 impl HandoffRepository for HandoffRepositoryImpl {
     async fn get_by_handoff_id(&self, handoff_id: &str) -> Result<Option<HandoffItem>> {
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
         let sql = format!("SELECT * FROM handoff_item WHERE handoff_id = '{hid}' LIMIT 1");
         let mut result = self.db.query(&sql).await?;
         let items: Vec<HandoffItem> = result.take(0).unwrap_or_default();
@@ -57,12 +59,12 @@ impl HandoffRepository for HandoffRepositoryImpl {
     }
 
     async fn create_handoff_raw(&self, sql: &str) -> Result<()> {
-        self.db.query(sql).await?;
+        self.db.query(sql).await?.check()?;
         Ok(())
     }
 
     async fn update_handoff_raw(&self, sql: &str) -> Result<()> {
-        self.db.query(sql).await?;
+        self.db.query(sql).await?.check()?;
         Ok(())
     }
 
@@ -77,7 +79,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
             ));
         }
 
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
 
         // Verify record exists
         let check_sql =
@@ -85,7 +87,10 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let mut check = self.db.query(&check_sql).await?;
         let found: Vec<serde_json::Value> = check.take(0).unwrap_or_default();
         if found.is_empty() {
-            return Err(anyhow!("No handoff item found with id: {}", handoff_id));
+            return Err(DoobError::HandoffNotFound {
+                id: handoff_id.to_string(),
+            }
+            .into());
         }
 
         let now_str = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
@@ -98,26 +103,27 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let sql = format!(
             r#"UPDATE handoff_item MERGE {{ "status": "{status}", "updated_at": d"{now_str}"{completed_set} }} WHERE handoff_id = '{hid}'"#
         );
-        self.db.query(&sql).await?;
+        self.db.query(&sql).await?.check()?;
         Ok(())
     }
 
     async fn add_extra(&self, handoff_id: &str, entry: ExtraEntry) -> Result<()> {
-        let item = self
-            .get_by_handoff_id(handoff_id)
-            .await?
-            .ok_or_else(|| anyhow!("No handoff item found with id: {}", handoff_id))?;
+        let item = self.get_by_handoff_id(handoff_id).await?.ok_or_else(|| {
+            anyhow::Error::from(DoobError::HandoffNotFound {
+                id: handoff_id.to_string(),
+            })
+        })?;
 
         let mut new_extra = item.extra.clone();
         new_extra.push(entry);
 
-        let hid = handoff_id.replace('\'', "\\'");
+        let hid = escape_sql_string(handoff_id);
         let now_str = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
         let extra_json = serde_json::to_string(&new_extra)?;
         let update_sql = format!(
             r#"UPDATE handoff_item MERGE {{ "extra": {extra_json}, "updated_at": d"{now_str}" }} WHERE handoff_id = '{hid}'"#
         );
-        self.db.query(&update_sql).await?;
+        self.db.query(&update_sql).await?.check()?;
         Ok(())
     }
 }

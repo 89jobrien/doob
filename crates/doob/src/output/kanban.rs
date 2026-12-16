@@ -1,11 +1,40 @@
+//! Plain-text kanban board grouped by project, then status.
+//!
+//! Layout is fixed-cell (24 chars) regardless of terminal width —
+//! the board *header* and cell-text truncation adapt via
+//! [`render_board_with_width`], but columns never reflow. Width
+//! comes from `$COLUMNS` (set by interactive shells) in
+//! [`render_board`], falling back to 70.
+
 use crate::models::{Todo, TodoStatus};
 use std::collections::BTreeMap;
 
 const CELL_WIDTH: usize = 24;
-const BOARD_WIDTH: usize = 70;
+const DEFAULT_BOARD_WIDTH: usize = 70;
+
+/// Board width for interactive use: `$COLUMNS` when it parses to a
+/// sane value (≥ 40), else the historical default of 70. No
+/// ioctl/terminal-size dependency — shells export COLUMNS reliably
+/// enough for a text board, and a wrong guess only affects padding.
+fn resolve_width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|w| *w >= 40)
+        .unwrap_or(DEFAULT_BOARD_WIDTH)
+}
 
 // qual:allow(iosp) reason: "output formatter — complex board layout with conditionals"
 pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> String {
+    render_board_with_width(todos, status_filter, resolve_width())
+}
+
+// qual:allow(iosp) reason: "output formatter — complex board layout with conditionals"
+pub fn render_board_with_width(
+    todos: &[Todo],
+    status_filter: Option<&[TodoStatus]>,
+    width: usize,
+) -> String {
     // Group: project -> status -> todos
     let mut board: BTreeMap<String, BTreeMap<TodoStatus, Vec<&Todo>>> = BTreeMap::new();
 
@@ -39,7 +68,7 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
     for (project, status_map) in &board {
         // Project header
         let header = format!("== project: {} ", project);
-        let padding = BOARD_WIDTH.saturating_sub(header.len());
+        let padding = width.saturating_sub(header.chars().count());
         output.push_str(&format!("{}{}\n", header, "=".repeat(padding)));
         output.push('\n');
 
@@ -84,9 +113,9 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
                         .as_ref()
                         .map(|t| {
                             let s = t.split(':').next_back().unwrap_or(t);
-                            s[..s.len().min(6)].to_string()
+                            s.chars().take(6).collect::<String>()
                         })
-                        .unwrap_or_else(|| todo.uuid[..6].to_string());
+                        .unwrap_or_else(|| todo.uuid.chars().take(6).collect::<String>());
                     let is_blocked = !todo.blocked_by.is_empty()
                         && todo.blocked_by.iter().any(|uid| {
                             todos.iter().any(|t| {
@@ -95,10 +124,23 @@ pub fn render_board(todos: &[Todo], status_filter: Option<&[TodoStatus]>) -> Str
                                     && t.status != TodoStatus::Cancelled
                             })
                         });
+                    // Cell text budget scales with board width
+                    // (16 chars at the default 70, less on narrow
+                    // terminals); blocked cells surrender 6 chars
+                    // to the `[BLK] ` prefix.
+                    let cell_text_max = (width / 4).clamp(8, 16);
                     let cell = if is_blocked {
-                        format!("[BLK] {}  {}", short_id, truncate(&todo.content, 10))
+                        format!(
+                            "[BLK] {}  {}",
+                            short_id,
+                            super::truncate_chars(&todo.content, (cell_text_max - 6).max(1))
+                        )
                     } else {
-                        format!("{}  {}", short_id, truncate(&todo.content, 16))
+                        format!(
+                            "{}  {}",
+                            short_id,
+                            super::truncate_chars(&todo.content, cell_text_max)
+                        )
                     };
                     line.push_str(&pad_cell(&cell));
                 } else {
@@ -125,18 +167,66 @@ fn status_label(status: &TodoStatus) -> &str {
     }
 }
 
-fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
+// (truncation now lives in `output::truncate_chars` — char-safe)
+
+/// Pad (or cut) a cell to exactly `CELL_WIDTH` characters.
+/// Char-counted, not bytes: multi-byte content must neither panic
+/// on slicing nor skew the column alignment math.
+fn pad_cell(s: &str) -> String {
+    let n = s.chars().count();
+    if n >= CELL_WIDTH {
+        s.chars().take(CELL_WIDTH).collect()
     } else {
-        format!("{}...", &s[..max.saturating_sub(3)])
+        format!("{}{}", s, " ".repeat(CELL_WIDTH - n))
     }
 }
 
-fn pad_cell(s: &str) -> String {
-    if s.len() >= CELL_WIDTH {
-        s[..CELL_WIDTH].to_string()
-    } else {
-        format!("{}{}", s, " ".repeat(CELL_WIDTH - s.len()))
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::render_board;
+    use crate::models::{Todo, TodoStatus};
+    use chrono::Utc;
+
+    fn unicode_todo(content: String) -> Todo {
+        Todo {
+            id: Some("todo:éééééééé".to_string()),
+            uuid: "éééééééééé".to_string(),
+            content,
+            status: TodoStatus::Pending,
+            priority: 1,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            completed_at: None,
+            due_date: None,
+            project: Some("p".to_string()),
+            project_path: None,
+            file_path: None,
+            tags: vec![],
+            metadata: None,
+            blocks: vec![],
+            blocked_by: vec![],
+        }
+    }
+
+    #[test]
+    fn render_board_with_width__respects_width() {
+        use super::render_board_with_width;
+        let board = render_board_with_width(&[unicode_todo("x".repeat(100))], None, 40);
+        for line in board.lines() {
+            assert!(
+                line.chars().count() <= 40,
+                "line exceeds width 40 ({} chars): {line:?}",
+                line.chars().count()
+            );
+        }
+    }
+
+    #[test]
+    fn render_board__unicode_content_does_not_panic() {
+        // Every byte-slicing site (short id, truncate, pad) used to
+        // panic when a cut landed inside a multi-byte codepoint.
+        let board = render_board(&[unicode_todo("é".repeat(30))], None);
+        assert!(board.contains("Pending"));
     }
 }

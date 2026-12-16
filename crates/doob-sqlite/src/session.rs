@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use rusqlite::params;
 
@@ -6,6 +6,7 @@ use doob_core::models::handoff::{CommitRef, HandoffState, HandupCheckpoint, LogE
 use doob_core::ports::HandoffSessionRepository;
 
 use crate::db::SqliteConnection;
+use crate::row::optional;
 
 pub struct HandoffSessionRepositoryImpl {
     db: SqliteConnection,
@@ -53,7 +54,8 @@ impl HandoffSessionRepository for HandoffSessionRepositoryImpl {
             let mut entries = Vec::new();
             for row in rows {
                 let (date, summary, commits_json) = row?;
-                let sha_list: Vec<String> = serde_json::from_str(&commits_json).unwrap_or_default();
+                let sha_list: Vec<String> = serde_json::from_str(&commits_json)
+                    .context("corrupt commits JSON in handoff_log")?;
                 let commits = sha_list.into_iter().map(CommitRef::Sha).collect();
                 entries.push(LogEntry {
                     date: Some(date),
@@ -97,20 +99,18 @@ impl HandoffSessionRepository for HandoffSessionRepositoryImpl {
                 "SELECT branch, build, tests, notes, updated_at
                  FROM handoff_state WHERE project = ?1",
             )?;
-            let state = stmt
-                .query_row(params![project], |row| {
-                    Ok(HandoffState {
-                        branch: row.get(0)?,
-                        build: row.get(1)?,
-                        tests: row.get(2)?,
-                        notes: row.get(3)?,
-                        updated: row.get(4)?,
-                        touched_files: Vec::new(),
-                        last_log: None,
-                        extra: Default::default(),
-                    })
+            let state = optional(stmt.query_row(params![project], |row| {
+                Ok(HandoffState {
+                    branch: row.get(0)?,
+                    build: row.get(1)?,
+                    tests: row.get(2)?,
+                    notes: row.get(3)?,
+                    updated: row.get(4)?,
+                    touched_files: Vec::new(),
+                    last_log: None,
+                    extra: Default::default(),
                 })
-                .ok();
+            }))?;
             Ok(state)
         })
     }

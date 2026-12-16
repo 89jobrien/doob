@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
 use common::setup_test_db;
@@ -54,4 +55,22 @@ async fn test_add_batch_todos() {
     let todos: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
     assert_eq!(todos.len(), 3);
     assert_eq!(todos[0].tags, vec!["urgent", "test"]);
+}
+
+#[tokio::test]
+async fn tags_filter_empty_segments() {
+    let db = setup_test_db().await;
+
+    let created = doob::commands::add::execute(
+        &db,
+        vec!["Taggy".to_string()],
+        None,
+        None,
+        None,
+        Some("a,,b,".to_string()),
+    )
+    .await
+    .expect("add");
+
+    assert_eq!(created[0].tags, vec!["a".to_string(), "b".to_string()]);
 }

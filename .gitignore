@@ -4,7 +4,6 @@
 !README.md
 !CLAUDE.md
 !docs/superpowers/plans/*.md
-Cargo.lock
 *.db
 *.swp
 .DS_Store

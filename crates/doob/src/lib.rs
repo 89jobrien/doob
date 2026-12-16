@@ -2,6 +2,7 @@
 pub use doob_core::cache;
 pub use doob_core::context;
 pub use doob_core::error;
+pub use doob_core::ids;
 pub use doob_core::models;
 pub use doob_core::ports;
 pub use doob_core::query_guard;
@@ -31,10 +32,6 @@ pub mod adapters_sqlite {
 // Re-export sync sub-crates at original paths
 pub mod sync {
     pub use doob_sync as domain;
-
-    pub mod adapters {
-        pub use doob_beads::BeadsAdapter;
-    }
 }
 
 // Local modules (CLI, commands, output stay in doob)

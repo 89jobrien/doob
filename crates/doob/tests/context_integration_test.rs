@@ -1,10 +1,28 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
 use common::setup_test_db;
 use doob::commands::add;
-use git2::Repository;
 use std::env;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .expect("git command")
+        .success();
+    assert!(ok, "git {args:?} failed in {dir:?}");
+}
+
+fn init_repo(path: &Path, remote_url: &str) {
+    std::fs::create_dir_all(path).unwrap();
+    git(path, &["init", "-q"]);
+    git(path, &["remote", "add", "origin", remote_url]);
+}
 
 #[tokio::test]
 #[serial_test::serial]
@@ -12,12 +30,7 @@ async fn test_context_detection_integration() {
     let temp_dir = TempDir::new().unwrap();
     let repo_path = temp_dir.path();
 
-    // Initialize git repo
-    let repo = Repository::init(repo_path).unwrap();
-
-    // Add remote
-    repo.remote("origin", "git@github.com:user/my-project.git")
-        .unwrap();
+    init_repo(repo_path, "git@github.com:user/my-project.git");
 
     // Change to repo directory
     let original_dir = env::current_dir().unwrap();
@@ -67,10 +80,7 @@ async fn test_file_path_detection() {
     let temp_dir = TempDir::new().unwrap();
     let repo_path = temp_dir.path();
 
-    // Initialize git repo
-    let repo = Repository::init(repo_path).unwrap();
-    repo.remote("origin", "git@github.com:user/test-repo.git")
-        .unwrap();
+    init_repo(repo_path, "git@github.com:user/test-repo.git");
 
     // Create subdirectory
     let sub_dir = repo_path.join("src").join("components");

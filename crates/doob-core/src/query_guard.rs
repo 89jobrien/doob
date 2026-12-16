@@ -3,7 +3,7 @@
 /// SurrealDB 2.x parameterized queries silently no-op (issue #6271), so raw
 /// string interpolation is unavoidable. These guards enforce strict allowlists
 /// before any user-supplied value reaches the query string.
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// Valid todo statuses (snake_case as stored in DB)
 const ALLOWED_TODO_STATUSES: &[&str] = &["pending", "in_progress", "completed", "cancelled"];
@@ -28,7 +28,9 @@ pub fn validate_project(p: &str) -> Result<()> {
     {
         Ok(())
     } else {
-        bail!("invalid project value: {p:?} — only alphanumerics, hyphens, underscores, dots, and spaces are allowed")
+        bail!(
+            "invalid project value: {p:?} — only alphanumerics, hyphens, underscores, dots, and spaces are allowed"
+        )
     }
 }
 

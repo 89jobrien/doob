@@ -1,22 +1,92 @@
+//! `doob` binary — composition root.
+//!
+//! The only place that knows about concrete adapters: it selects the
+//! backend (compile-time features), wires it behind the `doob-core`
+//! ports, and dispatches each CLI command to a handler in
+//! `doob::commands`. Errors propagate as `anyhow` chains into
+//! `miette` reports (see `install_report_hook`); exit codes come from
+//! `doob_core::error::ExitCode`. Handlers must honor `--json` on
+//! *every* command, mutating ones included — agents parse stdout.
+
 mod error;
 
 use doob::cache;
 use error::ExitCode;
+use std::io::IsTerminal;
 use std::process;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use doob::cli::{ArchiveAction, Cli, Commands, HandoffAction, NoteAction, TodoAction};
 use doob::{commands, output};
-use miette::Report;
+
+/// Install the miette graphical handler theme.
+///
+/// Fancy unicode/box-drawing output is for interactive terminals only:
+/// when stderr is piped (scripts, agents, CI logs) or `NO_COLOR` is set,
+/// fall back to the plain unicode-no-color theme so logs stay parseable
+/// and paste cleanly. The default (tty, no NO_COLOR) keeps colors.
+fn install_report_hook() {
+    if !std::io::stderr().is_terminal() || std::env::var_os("NO_COLOR").is_some() {
+        let _ = miette::set_hook(Box::new(|_| {
+            Box::new(miette::GraphicalReportHandler::new_themed(
+                miette::GraphicalTheme::unicode_nocolor(),
+            ))
+        }));
+    }
+}
+
+/// Guard for destructive removals.
+///
+/// Removal is permanent (no trash, no undo), so it requires either
+/// `--yes` or an interactive confirmation. Non-interactive callers
+/// (scripts, agents, pipes) without `--yes` are refused with a
+/// diagnostic pointing at the flag — silently deleting on a
+/// mistyped id list is the failure this prevents.
+fn confirm_destructive(count: usize, yes: bool, label: &str) -> Result<()> {
+    if yes {
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(doob::error::DoobError::InvalidInput {
+            message: format!(
+                "refusing to remove {count} {label}(s) without --yes in non-interactive mode"
+            ),
+        }
+        .into());
+    }
+    eprint!("Remove {count} {label}(s)? [y/N] ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    if matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        Err(doob::error::DoobError::InvalidInput {
+            message: "aborted by user".to_string(),
+        }
+        .into())
+    }
+}
+
+/// Print a value as pretty JSON on stdout (the `--json` contract:
+/// stdout is machine-parseable whenever this is used).
+fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
 
 #[tokio::main]
 async fn main() {
+    install_report_hook();
     match run().await {
         Ok(()) => process::exit(ExitCode::Success as i32),
         Err(e) => {
             let code = ExitCode::from_error(&e);
-            eprintln!("{:?}", Report::msg(format!("{e:#}")));
+            // Preserve the full anyhow chain (contexts + typed
+            // DoobError sources) instead of flattening it to a string:
+            // miette renders each cause with its diagnostic code/help.
+            // `error::report` bridges anyhow -> miette (see doob-core).
+            eprintln!("{:?}", error::report(e));
             process::exit(code as i32);
         }
     }
@@ -25,6 +95,16 @@ async fn main() {
 // qual:allow(iosp) reason: "CLI dispatch root — inherently mixes routing with calls"
 async fn run() -> Result<()> {
     let cli = Cli::parse();
+
+    // `schema` is pure static data — answer it before opening any
+    // database. Agents use it for CLI discovery precisely when the
+    // DB may be broken/unconfigured; requiring a working connection
+    // first defeated the purpose.
+    if matches!(cli.command, Commands::Schema) {
+        let manifest = doob::commands::schema::build_manifest();
+        println!("{}", serde_json::to_string_pretty(&manifest)?);
+        return Ok(());
+    }
 
     // Backend selection: SQLite when compiled with --features sqlite,
     // SurrealDB when compiled with --features surrealdb (default).
@@ -80,8 +160,17 @@ async fn run() -> Result<()> {
                 commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
                     .await?;
 
-                for todo in &todos {
-                    println!("✓ Created todo: {}", todo.content);
+                if cli.json {
+                    // Agents need the created ids/uuids — the human
+                    // checkmarks alone force a racy re-list to find them.
+                    print_json(&serde_json::json!({
+                        "count": todos.len(),
+                        "todos": &todos,
+                    }))?;
+                } else {
+                    for todo in &todos {
+                        println!("✓ Created todo: {}", todo.content);
+                    }
                 }
 
                 cache::refresh(repo).await;
@@ -95,7 +184,7 @@ async fn run() -> Result<()> {
                 let todos = commands::list::execute(repo, status, project, limit).await?;
 
                 if cli.json {
-                    println!("{}", output::format_json(&todos));
+                    println!("{}", output::format_json(&todos)?);
                 } else {
                     println!("{}", output::format_human(&todos));
                 }
@@ -104,19 +193,30 @@ async fn run() -> Result<()> {
             }
             TodoAction::Complete { ids } => {
                 let count = commands::complete::execute(repo, ids).await?;
-                println!("✓ Completed {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Completed {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
-            TodoAction::Remove { ids } => {
+            TodoAction::Remove { ids, yes } => {
+                confirm_destructive(ids.len(), yes, "todo")?;
                 let count = commands::remove::execute(repo, ids).await?;
-                println!("✓ Removed {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Removed {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
             TodoAction::Due { id, date } => {
                 commands::due::execute(repo, id.clone(), date.clone()).await?;
-                if let Some(d) = date {
+                if cli.json {
+                    print_json(&serde_json::json!({ "id": id, "due_date": date }))?;
+                } else if let Some(d) = date {
                     if d.to_lowercase() == "clear" {
                         println!("✓ Cleared due date for todo: {}", id);
                     } else {
@@ -130,7 +230,11 @@ async fn run() -> Result<()> {
             }
             TodoAction::Undo { ids } => {
                 let count = commands::undo::execute(repo, ids).await?;
-                println!("✓ Undid completion for {} todo(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Undid completion for {} todo(s)", count);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
@@ -150,14 +254,18 @@ async fn run() -> Result<()> {
                     content,
                 };
                 let todo = commands::update::execute(repo, id, fields).await?;
-                println!("✓ Updated todo: {}", todo.content);
+                if cli.json {
+                    print_json(&serde_json::json!({ "todo": &todo }))?;
+                } else {
+                    println!("✓ Updated todo: {}", todo.content);
+                }
                 cache::refresh(repo).await;
                 Ok(())
             }
             TodoAction::Deps { id } => {
                 let view = commands::deps::execute(repo, id).await?;
                 if cli.json {
-                    println!("{}", output::deps_json(&view));
+                    println!("{}", output::deps_json(&view)?);
                 } else {
                     println!("{}", output::deps_human(&view));
                 }
@@ -194,8 +302,15 @@ async fn run() -> Result<()> {
                 let notes =
                     commands::note::add::execute(repo, content, project, file, tags).await?;
 
-                for note in &notes {
-                    println!("✓ Created note: {}", note.content);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "count": notes.len(),
+                        "notes": &notes,
+                    }))?;
+                } else {
+                    for note in &notes {
+                        println!("✓ Created note: {}", note.content);
+                    }
                 }
 
                 Ok(())
@@ -204,16 +319,21 @@ async fn run() -> Result<()> {
                 let notes = commands::note::list::execute(repo, project, limit).await?;
 
                 if cli.json {
-                    println!("{}", output::format_notes_json(&notes));
+                    println!("{}", output::format_notes_json(&notes)?);
                 } else {
                     println!("{}", output::format_notes_human(&notes));
                 }
 
                 Ok(())
             }
-            NoteAction::Remove { ids } => {
+            NoteAction::Remove { ids, yes } => {
+                confirm_destructive(ids.len(), yes, "note")?;
                 let count = commands::note::remove::execute(repo, ids).await?;
-                println!("✓ Removed {} note(s)", count);
+                if cli.json {
+                    print_json(&serde_json::json!({ "count": count }))?;
+                } else {
+                    println!("✓ Removed {} note(s)", count);
+                }
                 Ok(())
             }
         },
@@ -242,7 +362,7 @@ async fn run() -> Result<()> {
             let results =
                 commands::search::execute(repo, query.clone(), search_type, project).await?;
             if cli.json {
-                println!("{}", output::search_json::format_results(&results, &query));
+                println!("{}", output::search_json::format_results(&results, &query)?);
             } else {
                 println!("{}", output::search_human::format_results(&results));
             }
@@ -252,7 +372,7 @@ async fn run() -> Result<()> {
         Commands::Stats { project, window } => {
             let stats = commands::stats::execute(repo, project, window).await?;
             if cli.json {
-                println!("{}", output::stats_json::format_stats(&stats));
+                println!("{}", output::stats_json::format_stats(&stats)?);
             } else {
                 println!("{}", output::stats_human::format_stats(&stats));
             }
@@ -274,7 +394,7 @@ async fn run() -> Result<()> {
                         commands::archive::run::execute(archive_repo, older_than, apply, project)
                             .await?;
                     if cli.json {
-                        println!("{}", output::archive_json::format_run_result(&result));
+                        println!("{}", output::archive_json::format_run_result(&result)?);
                     } else {
                         println!("{}", output::archive_human::format_run_result(&result));
                     }
@@ -284,7 +404,7 @@ async fn run() -> Result<()> {
                     let archived =
                         commands::archive::list::execute(archive_repo, project, limit).await?;
                     if cli.json {
-                        println!("{}", output::archive_json::format_list(&archived));
+                        println!("{}", output::archive_json::format_list(&archived)?);
                     } else {
                         println!("{}", output::archive_human::format_list(&archived));
                     }
@@ -324,7 +444,14 @@ async fn run() -> Result<()> {
                     note,
                 )
                 .await?;
-                println!("✓ Added extra to {}", handoff_id);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "handoff_id": handoff_id,
+                        "status": "extra-added",
+                    }))?;
+                } else {
+                    println!("✓ Added extra to {}", handoff_id);
+                }
                 Ok(())
             }
             HandoffAction::UpdateStatus { handoff_id, status } => {
@@ -334,7 +461,14 @@ async fn run() -> Result<()> {
                     status.clone(),
                 )
                 .await?;
-                println!("✓ Updated {} status to {}", handoff_id, status);
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "handoff_id": handoff_id,
+                        "status": status,
+                    }))?;
+                } else {
+                    println!("✓ Updated {} status to {}", handoff_id, status);
+                }
                 Ok(())
             }
         },
@@ -368,10 +502,8 @@ async fn run() -> Result<()> {
             Ok(())
         }
 
-        Commands::Schema => {
-            let manifest = doob::commands::schema::build_manifest();
-            println!("{}", serde_json::to_string_pretty(&manifest)?);
-            Ok(())
-        }
+        // `Commands::Schema` is handled before backend connection
+        // setup above and never reaches this dispatch.
+        Commands::Schema => unreachable!("schema handled before DB connection"),
     }
 }

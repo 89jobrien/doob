@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
 use common::setup_test_db;
@@ -25,7 +26,7 @@ async fn test_json_output_format() {
         .unwrap();
 
     // Format as JSON
-    let json = doob::output::json::format_todos(&todos);
+    let json = doob::output::json::format_todos(&todos).expect("serializing todos should succeed");
 
     // Parse to verify structure
     let parsed: Value = serde_json::from_str(&json).expect("Invalid JSON");
@@ -39,7 +40,7 @@ async fn test_json_output_format() {
 #[test]
 fn test_json_format_empty_todos() {
     use serde_json::Value;
-    let json = doob::output::json::format_todos(&[]);
+    let json = doob::output::json::format_todos(&[]).expect("serializing todos should succeed");
     let parsed: Value = serde_json::from_str(&json).expect("Invalid JSON");
     assert_eq!(parsed["count"], 0);
     assert!(parsed["todos"].is_array());

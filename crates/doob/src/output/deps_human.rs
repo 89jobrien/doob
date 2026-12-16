@@ -22,7 +22,7 @@ pub fn format_deps(view: &DepsView) -> String {
                 marker,
                 status_str(&t.status),
                 t.content,
-                &t.uuid[..8]
+                super::short_id(&t.uuid)
             ));
         }
     }
@@ -38,7 +38,7 @@ pub fn format_deps(view: &DepsView) -> String {
                 "  → [{}] {} ({})\n",
                 status_str(&t.status),
                 t.content,
-                &t.uuid[..8]
+                super::short_id(&t.uuid)
             ));
         }
     }

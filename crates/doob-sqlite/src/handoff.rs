@@ -1,12 +1,14 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use chrono::Utc;
 use rusqlite::params;
 
+use doob_core::error::DoobError;
 use doob_core::models::handoff_item::{ExtraEntry, HandoffItem};
 use doob_core::ports::HandoffRepository;
 
 use crate::db::SqliteConnection;
+use crate::row::{optional, parse_json, parse_opt_rfc3339, parse_rfc3339};
 
 pub struct HandoffRepositoryImpl {
     db: SqliteConnection,
@@ -35,28 +37,12 @@ fn row_to_handoff(row: &rusqlite::Row<'_>) -> rusqlite::Result<HandoffItem> {
         description: row.get("description")?,
         priority: row.get("priority")?,
         status: row.get("status")?,
-        files: serde_json::from_str(&files_json).unwrap_or_default(),
-        extra: serde_json::from_str(&extra_json).unwrap_or_default(),
-        created_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&created_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
-        updated_at: chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&updated_at_str))
-            .unwrap_or_default()
-            .with_timezone(&Utc),
-        completed_at: completed_at_str.and_then(|s| {
-            chrono::DateTime::parse_from_rfc3339(&normalize_datetime(&s))
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc))
-        }),
+        files: parse_json(&files_json)?,
+        extra: parse_json(&extra_json)?,
+        created_at: parse_rfc3339(&created_at_str)?,
+        updated_at: parse_rfc3339(&updated_at_str)?,
+        completed_at: parse_opt_rfc3339(completed_at_str)?,
     })
-}
-
-fn normalize_datetime(s: &str) -> String {
-    if s.contains('T') || s.ends_with('Z') || s.contains('+') {
-        s.to_string()
-    } else {
-        format!("{}Z", s.replace(' ', "T"))
-    }
 }
 
 #[async_trait]
@@ -69,7 +55,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
                         status, files, extra, created_at, updated_at, completed_at
                  FROM handoff_item WHERE handoff_id = ?1 LIMIT 1",
             )?;
-            let item = stmt.query_row(params![hid], row_to_handoff).ok();
+            let item = optional(stmt.query_row(params![hid], row_to_handoff))?;
             Ok(item)
         })
     }
@@ -107,8 +93,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
                 param_values.iter().map(|v| v.as_ref()).collect();
             let rows = stmt
                 .query_map(params.as_slice(), row_to_handoff)?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
     }
@@ -144,7 +129,10 @@ impl HandoffRepository for HandoffRepositoryImpl {
                 .prepare("SELECT 1 FROM handoff_item WHERE handoff_id = ?1")?
                 .exists(params![hid])?;
             if !exists {
-                return Err(anyhow!("No handoff item found with id: {handoff_id}"));
+                return Err(DoobError::HandoffNotFound {
+                    id: handoff_id.to_string(),
+                }
+                .into());
             }
 
             if status == "done" {
@@ -175,9 +163,14 @@ impl HandoffRepository for HandoffRepositoryImpl {
                     params![hid],
                     |row| row.get(0),
                 )
-                .map_err(|_| anyhow!("No handoff item found with id: {}", handoff_id))?;
+                .map_err(|_| {
+                    anyhow::Error::from(DoobError::HandoffNotFound {
+                        id: handoff_id.to_string(),
+                    })
+                })?;
 
-            let mut extra: Vec<ExtraEntry> = serde_json::from_str(&extra_json).unwrap_or_default();
+            let mut extra: Vec<ExtraEntry> = serde_json::from_str(&extra_json)
+                .with_context(|| format!("corrupt extra JSON for handoff item {handoff_id}"))?;
             extra.push(entry);
             let new_json = serde_json::to_string(&extra)?;
 
