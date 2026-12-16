@@ -1,17 +1,20 @@
-// src/adapters/todo_repository.rs
-//
-// # TodoRepositoryImpl Adapter
-//
-// Concrete implementation of the TodoRepository port using SurrealDB.
-// This adapter encapsulates all raw SurrealDB query logic.
+//! SurrealDB `TodoRepository` adapter.
+//!
+//! Raw SurrealQL interpolation is used throughout because SurrealDB
+//! 2.x parameterized queries are unreliable (issue #6271); every
+//! interpolated value therefore goes through `doob_core::ids`
+//! (`quote_record_id` for record ids, `escape_sql_string` for string
+//! literals) or an allowlist in `doob_core::query_guard`. Never format
+//! user input into a query any other way — see `ids.rs` module docs.
 
 use crate::db::DbConnection;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use doob_core::ids::{normalize_id, quote_record_id};
+use doob_core::error::DoobError;
+use doob_core::ids::{escape_sql_string, normalize_id, quote_record_id};
 use doob_core::models::{Note, Todo, TodoStatus};
-use doob_core::ports::TodoRepository;
+use doob_core::ports::{NewNote, NewTodo, TodoRepository};
 use doob_core::query_guard::{validate_project, validate_status};
 use uuid::Uuid;
 
@@ -37,20 +40,18 @@ impl TodoRepository for TodoRepositoryImpl {
     // ========================================================================
 
     // qual:allow(iosp) reason: "DB adapter — query construction + execution"
-    async fn create_todos(
-        &self,
-        todos: Vec<(
-            String,
-            String,
-            u8,
-            Option<String>,
-            Option<String>,
-            Vec<String>,
-        )>,
-    ) -> Result<Vec<Todo>> {
+    async fn create_todos(&self, todos: Vec<NewTodo>) -> Result<Vec<Todo>> {
         let mut created_todos = Vec::new();
 
-        for (uuid, content, priority, project, file_path, tags) in todos {
+        for NewTodo {
+            uuid,
+            content,
+            priority,
+            project,
+            file_path,
+            tags,
+        } in todos
+        {
             let mut query =
                 String::from("CREATE todo SET uuid = $uuid, content = $content, status = 'pending', priority = $priority, tags = $tags");
 
@@ -151,7 +152,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Build SET clause from provided fields
@@ -162,26 +163,30 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         if let Some(s) = status {
-            set_parts.push(format!("status = '{}'", s));
+            // Status is interpolated, so it must pass the allowlist
+            // here — the command layer validates too, but the adapter
+            // must not trust its callers (defense in depth).
+            validate_status(s)?;
+            set_parts.push(format!("status = '{}'", escape_sql_string(s)));
             if s == "completed" {
                 set_parts.push("completed_at = time::now()".to_string());
             }
         }
 
         if let Some(p) = project {
-            set_parts.push(format!("project = '{}'", p.replace('\'', "\\'")));
+            set_parts.push(format!("project = '{}'", escape_sql_string(p)));
         }
 
         if let Some(t) = tags {
             let tag_list: Vec<String> = t
                 .iter()
-                .map(|s| format!("'{}'", s.replace('\'', "\\'")))
+                .map(|s| format!("'{}'", escape_sql_string(s)))
                 .collect();
             set_parts.push(format!("tags = [{}]", tag_list.join(", ")));
         }
 
         if let Some(c) = content {
-            set_parts.push(format!("content = '{}'", c.replace('\'', "\\'")));
+            set_parts.push(format!("content = '{}'", escape_sql_string(c)));
         }
 
         let update_query = format!(
@@ -189,7 +194,7 @@ impl TodoRepository for TodoRepositoryImpl {
             quote_record_id(&record_id),
             set_parts.join(", ")
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         // Fetch and return the updated todo
         let fetch_query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
@@ -211,12 +216,12 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Delete the todo
         let delete_query = format!("DELETE {}", quote_record_id(&record_id));
-        self.db.query(&delete_query).await?;
+        self.db.query(&delete_query).await?.check()?;
 
         Ok(())
     }
@@ -230,7 +235,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let todos: Vec<Todo> = result.take(0)?;
 
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         // Update using query with explicit values
@@ -238,7 +243,7 @@ impl TodoRepository for TodoRepositoryImpl {
             "UPDATE {} SET status = 'completed', completed_at = time::now(), updated_at = time::now()",
             quote_record_id(&record_id)
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         Ok(())
     }
@@ -253,7 +258,7 @@ impl TodoRepository for TodoRepositoryImpl {
 
         let todo = match todos.into_iter().next() {
             Some(t) => t,
-            None => return Err(anyhow!("Todo not found: {}", record_id)),
+            None => return Err(DoobError::TodoNotFound { id: record_id }.into()),
         };
 
         // Allow undo for completed or cancelled todos
@@ -267,10 +272,13 @@ impl TodoRepository for TodoRepositoryImpl {
 
         // Update status back to pending
         let update_query = format!(
-            "UPDATE {} SET status = 'pending', updated_at = time::now()",
+            // Clear completed_at too (parity with SQLite): leaving it
+            // set makes stats keep counting this todo's completion
+            // duration after it was undone.
+            "UPDATE {} SET status = 'pending', completed_at = NONE, updated_at = time::now()",
             quote_record_id(&record_id)
         );
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
 
         Ok(())
     }
@@ -341,7 +349,7 @@ impl TodoRepository for TodoRepositoryImpl {
         let mut result = self.db.query(&query).await?;
         let todos: Vec<Todo> = result.take(0)?;
         if todos.is_empty() {
-            return Err(anyhow!("Todo not found: {}", record_id));
+            return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
 
         let update_query = match due_date {
@@ -360,7 +368,7 @@ impl TodoRepository for TodoRepositoryImpl {
             ),
         };
 
-        self.db.query(&update_query).await?;
+        self.db.query(&update_query).await?.check()?;
         Ok(())
     }
 
@@ -370,7 +378,8 @@ impl TodoRepository for TodoRepositoryImpl {
             .bind(("uuid", uuid.to_string()))
             .bind(("blocks", blocks.to_vec()))
             .bind(("blocked_by", blocked_by.to_vec()))
-            .await?;
+            .await?
+            .check()?;
         Ok(())
     }
 
@@ -426,13 +435,16 @@ impl TodoRepository for TodoRepositoryImpl {
     // ========================================================================
 
     // qual:allow(iosp) reason: "DB adapter — query construction + execution"
-    async fn create_notes(
-        &self,
-        notes: Vec<(String, Option<String>, Option<String>, Vec<String>)>,
-    ) -> Result<Vec<Note>> {
+    async fn create_notes(&self, notes: Vec<NewNote>) -> Result<Vec<Note>> {
         let mut created_notes = Vec::new();
 
-        for (content, project, file_path, tags) in notes {
+        for NewNote {
+            content,
+            project,
+            file_path,
+            tags,
+        } in notes
+        {
             let uuid = Uuid::new_v4().to_string();
 
             let mut query =
@@ -510,12 +522,12 @@ impl TodoRepository for TodoRepositoryImpl {
         let notes: Vec<Note> = result.take(0)?;
 
         if notes.is_empty() {
-            return Err(anyhow!("Note not found: {}", record_id));
+            return Err(DoobError::NoteNotFound { id: record_id }.into());
         }
 
         // Delete the note
         let delete_query = format!("DELETE {}", quote_record_id(&record_id));
-        self.db.query(&delete_query).await?;
+        self.db.query(&delete_query).await?.check()?;
 
         Ok(())
     }

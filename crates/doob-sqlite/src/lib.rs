@@ -1,5 +1,6 @@
 mod db;
 mod handoff;
+mod row;
 mod schema;
 mod session;
 mod todo;

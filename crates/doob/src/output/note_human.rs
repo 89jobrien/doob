@@ -11,7 +11,7 @@ pub fn format_notes(notes: &[Note]) -> String {
             .id
             .as_ref()
             .map(|t| t.split(':').next_back().unwrap_or(t).to_string())
-            .unwrap_or_else(|| note.uuid[..8].to_string());
+            .unwrap_or_else(|| super::short_id(&note.uuid));
 
         output.push_str(&format!("  {}  {}\n", short_id, note.content));
 

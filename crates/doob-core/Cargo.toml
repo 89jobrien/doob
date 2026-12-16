@@ -12,10 +12,11 @@ serde_yaml = "0.9"
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
 thiserror = "2.0"
-git2 = "0.19"
-uuid = { version = "1", features = ["v4", "serde"] }
-dirs-next = "2"
+miette = { version = "7", features = ["fancy"] }
 surrealdb = { version = "2", features = ["kv-surrealkv"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 default = ["surrealdb-backend"]

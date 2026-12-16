@@ -1,3 +1,18 @@
+//! HANDOFF.yaml ↔ DB bidirectional sync.
+//!
+//! Conflict rules (deliberate, do not invert casually):
+//! - **Status**: DB wins. YAML edits to `status` are overwritten by
+//!   the DB value and "pulled" back into the file.
+//! - **Content fields** (`title`, `priority`, `description`, `files`):
+//!   YAML wins — edits in the file propagate to the DB on update.
+//! - **`extra` entries**: merged both ways, deduplicated by
+//!   (type, date, note) so re-syncs are idempotent.
+//! - **Unknown per-item fields** (`issue`, custom keys) are preserved
+//!   verbatim via the core model's `#[serde(flatten)] extra_fields`
+//!   round-trip — sync must never strip fields it doesn't model.
+
+use crate::ids::escape_sql_string;
+use crate::models::handoff::{YamlExtraEntry, YamlHandoffItem};
 use crate::models::handoff_item::{ExtraEntry, ExtraType};
 use crate::ports::HandoffRepository;
 use anyhow::{Context, Result};
@@ -7,41 +22,13 @@ use std::collections::HashSet;
 use std::path::Path;
 use uuid::Uuid;
 
-/// Represents one item as stored in HANDOFF.yaml
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YamlItem {
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub doob_uuid: Option<String>,
-    pub name: Option<String>,
-    pub priority: String,
-    pub status: String,
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub files: Vec<String>,
-    #[serde(default)]
-    pub extra: Vec<YamlExtra>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub completed: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YamlExtra {
-    pub date: String,
-    #[serde(rename = "type")]
-    pub entry_type: String,
-    pub note: String,
-}
-
-/// Top-level HANDOFF.yaml structure -- supports either a bare list or a map with a key
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum HandoffYaml {
-    List(Vec<YamlItem>),
-    Map(std::collections::HashMap<String, serde_yaml::Value>),
-}
+/// YAML item/extra types come from `doob_core::models::handoff` — the
+/// single definition shared with doobdash and the reconcile code. The
+/// old sync-local copies lacked `issue` and the flatten catch-all, so
+/// every sync silently stripped unmodeled fields from HANDOFF.yaml,
+/// and required `priority`/`status` (failing whole syncs).
+type YamlItem = YamlHandoffItem;
+type YamlExtra = YamlExtraEntry;
 
 #[derive(Debug, Default)]
 pub struct SyncSummary {
@@ -67,9 +54,16 @@ struct CreatePayload {
 }
 
 /// Payload used for UPDATE -- omits datetime fields for the same reason.
+/// Carries the YAML-owned content fields (title/priority/description/
+/// files) plus the merged extras; `status` is the DB-winning value
+/// computed by the caller, not the YAML one.
 #[derive(Debug, Serialize, Deserialize)]
 struct UpdatePayload {
     pub status: String,
+    pub title: String,
+    pub priority: String,
+    pub description: Option<String>,
+    pub files: Vec<String>,
     pub extra: Vec<ExtraEntry>,
 }
 
@@ -89,13 +83,19 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
         }
     };
 
-    // Derive project name from file path (parent dir name)
+    // Derive project name from file path (parent dir name). For a
+    // bare `HANDOFF.yaml` in the cwd the parent has no file_name —
+    // fall back to the cwd's own name before giving up as "unknown".
     let project = file
         .parent()
         .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
+        .map(|n| n.to_string_lossy().into_owned())
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()))
+        })
+        .unwrap_or_else(|| "unknown".to_string());
 
     let mut summary = SyncSummary::default();
     let mut updated_yaml_items = yaml_items.clone();
@@ -107,12 +107,20 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
             None => {
                 let new_uuid = Uuid::new_v4().to_string();
                 let now_str = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
-                let completed_at_lit = yaml_item
-                    .completed
-                    .as_ref()
-                    .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-                    .map(|nd| format!("d\"{}T00:00:00.000000Z\"", nd.format("%Y-%m-%d")))
-                    .unwrap_or_else(|| "NONE".to_string());
+                // A malformed `completed` value is an error, not NONE:
+                // silently dropping it loses completion state forever.
+                let completed_at_lit = match &yaml_item.completed {
+                    None => "NONE".to_string(),
+                    Some(d) => {
+                        let nd = NaiveDate::parse_from_str(d, "%Y-%m-%d").with_context(|| {
+                            format!(
+                                "invalid completed date '{d}' for {} (expected YYYY-MM-DD)",
+                                yaml_item.id
+                            )
+                        })?;
+                        format!("d\"{}T00:00:00.000000Z\"", nd.format("%Y-%m-%d"))
+                    }
+                };
 
                 let extra: Vec<ExtraEntry> = yaml_item
                     .extra
@@ -126,8 +134,14 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
                     project: project.clone(),
                     title: yaml_item.title.clone(),
                     description: yaml_item.description.clone(),
-                    priority: yaml_item.priority.clone(),
-                    status: yaml_item.status.clone(),
+                    priority: yaml_item
+                        .priority
+                        .clone()
+                        .unwrap_or_else(|| "P2".to_string()),
+                    status: yaml_item
+                        .status
+                        .clone()
+                        .unwrap_or_else(|| "open".to_string()),
                     files: yaml_item.files.clone(),
                     extra,
                 };
@@ -167,12 +181,19 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
                 let now_str = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
                 let update_payload = UpdatePayload {
                     status: final_status,
+                    title: yaml_item.title.clone(),
+                    priority: yaml_item
+                        .priority
+                        .clone()
+                        .unwrap_or_else(|| "P2".to_string()),
+                    description: yaml_item.description.clone(),
+                    files: yaml_item.files.clone(),
                     extra: merged_extra.clone(),
                 };
                 let update_json = serde_json::to_string(&update_payload)
                     .with_context(|| "Failed to serialize update payload")?;
                 let update_json = update_json.trim_end_matches('}');
-                let hid_escaped = yaml_item.id.replace('\'', "\\'");
+                let hid_escaped = escape_sql_string(&yaml_item.id);
                 let update_sql = format!(
                     r#"UPDATE handoff_item MERGE {update_json}, "updated_at": d"{now_str}" }} WHERE handoff_id = '{hid_escaped}'"#
                 );
@@ -181,8 +202,8 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
                     .with_context(|| format!("UPDATE handoff_item failed for {}", yaml_item.id))?;
 
                 // Pull doob status back to yaml if different
-                if doob.status != yaml_item.status {
-                    updated_yaml_items[idx].status = doob.status.clone();
+                if yaml_item.status.as_deref() != Some(doob.status.as_str()) {
+                    updated_yaml_items[idx].status = Some(doob.status.clone());
                     summary.pulled.push(yaml_item.id.clone());
                 }
 
@@ -219,13 +240,17 @@ pub async fn execute(repo: &dyn HandoffRepository, file: &Path) -> Result<SyncSu
         }
         serde_yaml::to_string(&doc)?
     };
-    std::fs::write(file, out)?;
+    // Atomic write-back (temp sibling + rename, same pattern as
+    // gh-sync state): a crash mid-write must not truncate HANDOFF.yaml.
+    let tmp = file.with_extension("yaml.tmp");
+    std::fs::write(&tmp, &out)?;
+    std::fs::rename(&tmp, file)?;
 
     Ok(summary)
 }
 
 fn yaml_extra_to_entry(e: &YamlExtra) -> Result<ExtraEntry> {
-    let entry_type = match e.entry_type.as_str() {
+    let entry_type = match e.r#type.as_deref().unwrap_or("note") {
         "note" => ExtraType::Note,
         "blocker" => ExtraType::Blocker,
         "decision" => ExtraType::Decision,
@@ -234,14 +259,19 @@ fn yaml_extra_to_entry(e: &YamlExtra) -> Result<ExtraEntry> {
         other => anyhow::bail!("Unknown extra type: {}", other),
     };
     Ok(ExtraEntry {
-        date: e.date.clone(),
+        date: e.date.clone().unwrap_or_default(),
         entry_type,
-        note: e.note.clone(),
+        note: e.note.clone().unwrap_or_default(),
     })
 }
 
 fn yaml_extra_dedup_key(e: &YamlExtra) -> String {
-    format!("{}|{}|{}", e.entry_type, e.date, e.note)
+    format!(
+        "{}|{}|{}",
+        e.r#type.as_deref().unwrap_or("note"),
+        e.date.as_deref().unwrap_or(""),
+        e.note.as_deref().unwrap_or("")
+    )
 }
 
 fn extra_entry_dedup_key(e: &ExtraEntry) -> String {
@@ -262,9 +292,10 @@ fn entry_to_yaml_extra(e: &ExtraEntry) -> YamlExtra {
     }
     .to_string();
     YamlExtra {
-        date: e.date.clone(),
-        entry_type,
-        note: e.note.clone(),
+        date: Some(e.date.clone()),
+        r#type: Some(entry_type),
+        note: Some(e.note.clone()),
+        ..Default::default()
     }
 }
 
@@ -278,14 +309,16 @@ mod tests {
     fn yaml_to_doob_dedup_preserves_different_entry_types_same_date_note() {
         let yaml_extras = [
             YamlExtra {
-                date: "2026-05-10".to_string(),
-                entry_type: "note".to_string(),
-                note: "same text".to_string(),
+                date: Some("2026-05-10".to_string()),
+                r#type: Some("note".to_string()),
+                note: Some("same text".to_string()),
+                ..Default::default()
             },
             YamlExtra {
-                date: "2026-05-10".to_string(),
-                entry_type: "blocker".to_string(),
-                note: "same text".to_string(),
+                date: Some("2026-05-10".to_string()),
+                r#type: Some("blocker".to_string()),
+                note: Some("same text".to_string()),
+                ..Default::default()
             },
         ];
 

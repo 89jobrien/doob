@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use doob::adapters::{ArchiveRepositoryImpl, TodoRepositoryImpl};
 use doob::db::{create_connection, DbConnection};
 use doob::models::{ArchivedTodo, Note, Todo};
-use doob::ports::{ArchiveRepository, TodoRepository};
+use doob::ports::{ArchiveRepository, NewNote, NewTodo, TodoRepository};
 use std::ops::Deref;
 use tempfile::TempDir;
 
@@ -23,17 +23,7 @@ impl Deref for TestDb {
 
 #[async_trait]
 impl TodoRepository for TestDb {
-    async fn create_todos(
-        &self,
-        todos: Vec<(
-            String,
-            String,
-            u8,
-            Option<String>,
-            Option<String>,
-            Vec<String>,
-        )>,
-    ) -> Result<Vec<Todo>> {
+    async fn create_todos(&self, todos: Vec<NewTodo>) -> Result<Vec<Todo>> {
         self.repo.create_todos(todos).await
     }
 
@@ -84,10 +74,7 @@ impl TodoRepository for TestDb {
         self.repo.get_todo_stats().await
     }
 
-    async fn create_notes(
-        &self,
-        notes: Vec<(String, Option<String>, Option<String>, Vec<String>)>,
-    ) -> Result<Vec<Note>> {
+    async fn create_notes(&self, notes: Vec<NewNote>) -> Result<Vec<Note>> {
         self.repo.create_notes(notes).await
     }
 

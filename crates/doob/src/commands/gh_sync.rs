@@ -1,3 +1,4 @@
+use crate::error::DoobError;
 use crate::gh_sync::{self, SyncPlan};
 use crate::models::TodoStatus;
 use crate::ports::TodoRepository;
@@ -20,14 +21,15 @@ pub async fn execute(repo: &dyn TodoRepository, opts: GhSyncOptions) -> Result<(
     if let Some(uuid) = opts.uuid {
         // Single-todo sync by UUID
         if !uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            eprintln!("gh-sync: invalid UUID format: {}", uuid);
-            return Ok(());
+            return Err(DoobError::InvalidInput {
+                message: format!("gh-sync: invalid UUID format: {uuid}"),
+            }
+            .into());
         }
         let todo = match repo.get_todo_by_uuid(&uuid).await? {
             Some(t) => t,
             None => {
-                eprintln!("gh-sync: todo not found for uuid {}", uuid);
-                return Ok(());
+                return Err(DoobError::TodoNotFound { id: uuid }.into());
             }
         };
         let action = match todo.status {
@@ -43,8 +45,11 @@ pub async fn execute(repo: &dyn TodoRepository, opts: GhSyncOptions) -> Result<(
         let cfg = match crate::gh_sync::config::load()? {
             Some(c) => c,
             None => {
-                eprintln!("gh-sync: no config at ~/.config/doob/gh-sync.toml");
-                return Ok(());
+                return Err(DoobError::InvalidInput {
+                    message: "gh-sync: no config at ~/.config/doob/gh-sync.toml — create it with:\n[github]\nowner = \"<you>\""
+                        .to_string(),
+                }
+                .into());
             }
         };
 
@@ -86,25 +91,25 @@ pub async fn execute(repo: &dyn TodoRepository, opts: GhSyncOptions) -> Result<(
         }
     }
 
-    render(&plans, opts.dry_run, opts.json);
+    render(&plans, opts.dry_run, opts.json)?;
     Ok(())
 }
 
 const TITLE_MAX_WIDTH: usize = 72;
 
 // qual:allow(iosp) reason: "CLI render function — output formatting with conditionals"
-fn render(plans: &[SyncPlan], dry_run: bool, json: bool) {
+fn render(plans: &[SyncPlan], dry_run: bool, json: bool) -> Result<()> {
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(plans).unwrap_or_default()
-        );
-        return;
+        // Propagate serialization failures instead of printing an
+        // empty line under `--json` (which agents would parse as
+        // "nothing synced" rather than an error).
+        println!("{}", serde_json::to_string_pretty(plans)?);
+        return Ok(());
     }
 
     if plans.is_empty() {
         println!("{}", "Nothing to sync.".dimmed());
-        return;
+        return Ok(());
     }
 
     // Group by repo (BTreeMap for stable sort order)
@@ -157,6 +162,7 @@ fn render(plans: &[SyncPlan], dry_run: bool, json: bool) {
     if dry_run {
         println!("{}", "Run with --execute to apply.".dimmed());
     }
+    Ok(())
 }
 
 fn truncate(s: &str, max: usize) -> String {
