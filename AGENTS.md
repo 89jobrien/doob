@@ -7,19 +7,20 @@ LLM agent) how to work effectively in the doob codebase.
 
 You are working on **doob**, a Rust task/todo tracker with handoff workflows,
 SurrealDB/SQLite backends, and GitHub sync. The codebase is a Rust workspace
-(edition 2024, 8 member crates) with a companion TUI (`doobdash`).
+(edition 2024, 7 member crates) with a companion TUI (`doobdash`).
 
 ## Primary Toolkit
 
-All development workflows use `cargo`. doob does not have a `justfile` or `xtask`.
+All development workflows use `cargo`, wrapped by the `Justfile` recipes
+(`just pre-commit`, `just prepush`, `just ci`) which mirror CI. There is no `xtask`.
 
 ### Build & Quality
 
 | Command                      | Purpose                            |
 | ---------------------------- | ---------------------------------- |
 | `cargo install --path <path>` | Install binary (release by default) |
-| `cargo test --all-features`  | Run all unit + integration tests   |
-| `cargo clippy`               | Lint checks (warnings must pass)   |
+| `cargo nextest run --workspace` | Run all unit + integration tests (CI canonical) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Lint checks (warnings denied) |
 | `cargo fmt --check`          | Check code formatting              |
 | `./ci.sh`                    | Full pre-push quality gate         |
 
@@ -27,9 +28,9 @@ All development workflows use `cargo`. doob does not have a `justfile` or `xtask
 
 | Command                      | Purpose                            |
 | ---------------------------- | ---------------------------------- |
-| `cargo test --all-features`  | Full test suite with all features  |
-| `cargo test --lib`           | Library tests only                 |
-| `cargo test --test '*'`      | Integration tests only             |
+| `cargo nextest run --workspace` | Full test suite (CI canonical)    |
+| `cargo nextest run -p doob-core` | One crate's tests                |
+| `cargo test --all-features`    | Fallback: cargo test harness      |
 
 ## Workspace Layout
 
@@ -41,7 +42,6 @@ doob/
 │   ├── doob-sqlite/     # SQLite backend (feature-gated)
 │   ├── doob-surrealdb/  # SurrealDB backend (feature-gated)
 │   ├── doob-sync/       # HANDOFF.yaml sync and conflict resolution
-│   ├── doob-beads/      # Experimental subsystem (not in active use)
 │   ├── doob-gh/         # GitHub integration (issues, PRs, syncing)
 │   └── doobdash/        # TUI dashboard (separate binary)
 ├── Cargo.toml           # Workspace config
@@ -78,8 +78,9 @@ When writing SurrealDB queries:
 
 ### Database Selection
 
-- **Default**: SQLite (in-memory for tests, disk at `~/.ctx/doob/db/` for local development)
-- **Feature flag**: `--all-features` enables both backends; feature-gate backend-specific code with
+- **Default**: SurrealDB via the default `surrealdb` feature (SurrealKV at `~/.ctx/doob/db/`)
+- **Alternative**: SQLite when compiled with `--features sqlite` (takes precedence when both
+  features are enabled; archive commands are SurrealDB-only). Feature-gate backend-specific code with
   `#[cfg(feature = "surrealdb")]` / `#[cfg(feature = "sqlite")]`
 - **Runtime selection**: Typically driven by build/deploy context; see
   `doob-core/src/backend/mod.rs` for the trait abstraction
@@ -109,10 +110,13 @@ Before pushing, run the full gate:
 
 This covers:
 
-- `cargo fmt --all --check` — code formatting
-- `cargo clippy` — linting with `-D warnings`
+- `cargo fmt -- --check` — code formatting
+- `cargo clippy -- -D warnings` — linting
 - `cargo test --all-features` — tests with all features
-- `cargo deny check` — audit dependencies and licenses
+- `cargo audit` — audit dependencies
+
+GitHub CI (`.github/workflows/ci.yml`) is canonical and additionally runs
+fmt/clippy workspace-wide, nextest, `cargo deny check`, and `cargo machete`.
 
 If any check fails, fix it locally before pushing.
 
@@ -135,7 +139,7 @@ If any check fails, fix it locally before pushing.
 3. **Test with all features**:
 
    ```bash
-   cargo test --all-features
+   cargo nextest run --workspace
    ```
 
 ### Handoff Sync Workflow
@@ -180,14 +184,12 @@ doobdash /path/to/HANDOFF.doob.workspace.yaml
 - **Default**: `~/.ctx/doob/db/` (SurrealKV directory, not a file)
 - **Wipe**: `rm -rf ~/.ctx/doob/db` — safe; re-sync from HANDOFF.yaml to repopulate
 
-### GitHub Token (for sync)
+### GitHub Auth (for sync)
 
-GitHub sync requires a personal access token. Store in 1Password or `.env`:
-
-```bash
-export GITHUB_TOKEN="ghp_..."
-doob handoff sync --file HANDOFF.doob.workspace.yaml
-```
+GitHub sync (`doob todo gh-sync`, dry-run preview by default; `--execute` to apply)
+shells out to the `gh` CLI. Authenticate with `gh auth login`, or export `GH_TOKEN`
+(from 1Password, e.g. `export GH_TOKEN="$(op read 'op://vault/item/token')"`).
+Repo mapping and allowlist live in `~/.config/doob/gh-sync.toml`.
 
 ## Git Hooks
 
@@ -203,7 +205,7 @@ doob handoff sync --file HANDOFF.doob.workspace.yaml
 - **Error handling**: `anyhow`
 - **Time**: `chrono`
 - **Testing**: `tempfile` for test directories
-- **GitHub**: `octocrab`
+- **GitHub**: `gh` CLI subprocess (doob-gh)
 
 ## Testing Patterns
 
