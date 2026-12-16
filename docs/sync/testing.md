@@ -36,9 +36,7 @@ cargo test -- --nocapture
 ```
 tests/
 ├── sync_domain_test.rs        # Domain model tests (10 tests)
-├── sync_service_test.rs       # SyncService tests (5 tests)
-├── beads_adapter_test.rs      # BeadsAdapter unit tests (1 test)
-└── beads_integration_test.rs  # Integration tests (2 tests, require bd CLI)
+└── sync_service_test.rs       # SyncService tests (5 tests)
 ```
 
 ## Coverage Goals
@@ -74,26 +72,6 @@ Integration tests require the `integration-tests` feature flag:
 ```bash
 # Run integration tests
 cargo test --features integration-tests
-
-# Run specific integration test
-cargo test --features integration-tests beads_adapter__creates_real_issue
-```
-
-### BeadsAdapter Integration Tests
-
-The BeadsAdapter integration tests interact with the real `bd` CLI:
-
-- **Test 1:** Creates a real issue in beads (skipped if bd not available)
-- **Test 2:** Checks bd CLI availability
-
-**Note:** Integration tests may create real issues. Clean up manually:
-
-```bash
-# List recent issues
-bd list
-
-# Close test issue
-bd close <issue-id>
 ```
 
 ## Test Coverage Report

@@ -24,7 +24,6 @@ doob-sqlite = { path = "../doob-sqlite", optional = true }
 doob-surrealdb = { path = "../doob-surrealdb", optional = true }
 doob-gh = { path = "../doob-gh" }
 doob-sync = { path = "../doob-sync" }
-doob-beads = { path = "../doob-beads" }
 
 async-trait.workspace = true
 clap = { version = "4", features = ["derive"] }

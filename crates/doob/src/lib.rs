@@ -32,10 +32,6 @@ pub mod adapters_sqlite {
 // Re-export sync sub-crates at original paths
 pub mod sync {
     pub use doob_sync as domain;
-
-    pub mod adapters {
-        pub use doob_beads::BeadsAdapter;
-    }
 }
 
 // Local modules (CLI, commands, output stay in doob)

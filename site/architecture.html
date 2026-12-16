@@ -37,7 +37,7 @@
           <picture>
             <source srcset="diagrams/architecture.print.svg" media="print">
             <img src="diagrams/architecture.svg" width="880" height="520" loading="lazy" decoding="async"
-                 alt="The doob workspace as a dependency graph. The doob crate sits at the top as the composition root and depends on doob-core, doob-surrealdb, doob-gh, doob-sync, and doob-beads. doob-surrealdb, doob-gh, and doob-sqlite each depend on doob-core, which has no workspace dependencies at all. doob-beads depends on doob-sync. doobdash stands outside the graph: it is a binary-only crate that depends on no doob crate, and reaches the database by shelling out to the doob executable.">
+                 alt="The doob workspace as a dependency graph. The doob crate sits at the top as the composition root and depends on doob-core, doob-surrealdb, doob-gh, and doob-sync. doob-surrealdb, doob-gh, and doob-sqlite each depend on doob-core, which has no workspace dependencies at all. doobdash stands outside the graph: it is a binary-only crate that depends on no doob crate, and reaches the database by shelling out to the doob executable.">
           </picture>
           <figcaption><code>doob-core</code> and <code>doob-sync</code> have no workspace dependencies at all. <code>doob-sqlite</code> opts out of <code>doob-core</code>'s default features, which is how it avoids dragging the SurrealDB backend in. The <code>doobdash</code> arrow is a subprocess call, not a crate edge. Source: <a href="diagrams/architecture.mmd"><code>diagrams/architecture.mmd</code></a>, rendered at build time with a light variant for print.</figcaption>
         </figure>
