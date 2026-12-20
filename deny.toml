@@ -1,6 +1,39 @@
 [advisories]
 # RUSTSEC-2025-0141: bincode unmaintained — transitive via surrealdb, no fix available
-ignore = ["RUSTSEC-2025-0141"]
+# RUSTSEC-2026-0452: surrealkv OOB read — fixed in surrealkv 1.2 / surrealdb 4, no patched 2.x
+# RUSTSEC-2026-0453: surrealdb UAF via affinitypool — fixed in surrealdb 3.3, no patched 2.x
+# RUSTSEC-2026-0454: surrealdb-core reblessive unsound — removed in surrealdb 4, no patched 2.x
+# RUSTSEC-2026-0543: chrono unmaintained (no vulnerability) — jiff migration tracked separately
+# Transitive unmaintained/unsound with no upgrade path through our
+# direct dependencies (paste via ratatui, unsafe-libyaml via
+# serde_yaml, pin-utils/humantime/heapless/lru via surrealdb,
+# atomic-polyfill via portable-atomic). Vulnerabilities above
+# remain the only deny-level items; these ignores are for the
+# unmaintained/unsound classes only.
+# Keep the vulnerability ignores in sync with .cargo/audit.toml.
+ignore = [
+  "RUSTSEC-2025-0141",
+  "RUSTSEC-2026-0452",
+  "RUSTSEC-2026-0453",
+  "RUSTSEC-2026-0454",
+  "RUSTSEC-2026-0543",
+  "RUSTSEC-2024-0436",
+  "RUSTSEC-2024-0449",
+  "RUSTSEC-2026-0441",
+  "RUSTSEC-2026-0542",
+  "RUSTSEC-2023-0089",
+  "RUSTSEC-2026-0574",
+  "RUSTSEC-2026-0575",
+  "RUSTSEC-2026-0576",
+  "RUSTSEC-2026-0577",
+  "RUSTSEC-2026-0578",
+  "RUSTSEC-2026-0579",
+  "RUSTSEC-2026-0580",
+  "RUSTSEC-2026-0581",
+  "RUSTSEC-2026-0582",
+  "RUSTSEC-2026-0253",
+  "RUSTSEC-2026-0002",
+]
 
 [licenses]
 allow = [

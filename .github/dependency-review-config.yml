@@ -1,0 +1,15 @@
+# Dependency Review (actions/dependency-review-action) config.
+#
+# The GHSAs below are the surrealdb 2.7 / surrealkv 0.9 advisories
+# (RUSTSEC-2026-0452/0453/0454 — see deny.toml and .cargo/audit.toml
+# for the matching RustSec ignores). No patched 2.x release exists;
+# fixes landed in surrealdb 3.3/4.0. The major upgrade is tracked
+# separately — until then these are accepted for the embedded,
+# single-user store whose files doob writes itself.
+allow-ghsas:
+  - GHSA-848m-r628-vrxw
+  - GHSA-cc8f-fcx3-gpjr
+  - GHSA-5qfp-32cf-69jh
+  - GHSA-4vgr-h27g-cf9p
+  - GHSA-q729-696q-g9pq
+  - GHSA-wjjj-24cx-f28g
