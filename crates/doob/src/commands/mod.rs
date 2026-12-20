@@ -41,6 +41,26 @@ pub fn quote_record_id(record_id: &str) -> String {
     }
 }
 
+/// `now` minus `days`, as a fallible computation.
+///
+/// `Utc::now() - chrono::Duration::days(n)` panics when the result
+/// leaves chrono's representable range (e.g. `--window 4294967295`),
+/// turning a bad CLI argument into a crash. Both `stats --window`
+/// and `archive --older-than` go through this instead.
+pub fn days_before(
+    now: chrono::DateTime<chrono::Utc>,
+    days: u32,
+) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+    chrono::Duration::try_days(i64::from(days))
+        .and_then(|d| now.checked_sub_signed(d))
+        .ok_or_else(|| {
+            crate::error::DoobError::InvalidInput {
+                message: format!("{days} days is out of range for a date window"),
+            }
+            .into()
+        })
+}
+
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod tests {

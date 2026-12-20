@@ -15,7 +15,7 @@ pub async fn execute(
     apply: bool,
     project: Option<String>,
 ) -> Result<ArchiveRunResult> {
-    let cutoff = Utc::now() - chrono::Duration::days(older_than_days as i64);
+    let cutoff = super::super::days_before(Utc::now(), older_than_days)?;
     let cutoff_str = cutoff.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
     let candidates = repo

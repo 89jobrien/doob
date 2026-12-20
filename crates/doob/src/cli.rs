@@ -63,8 +63,8 @@ pub enum Commands {
         #[arg(short = 'p', long)]
         project: Option<String>,
 
-        /// Time window in days for recent activity
-        #[arg(long, default_value_t = 7)]
+        /// Time window in days for recent activity (0-36500)
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(0..=36500))]
         window: u32,
     },
 
@@ -325,8 +325,8 @@ pub enum HandoffAction {
 pub enum ArchiveAction {
     /// Move old completed/cancelled todos to archive (dry-run by default)
     Run {
-        /// Archive todos older than N days
-        #[arg(long, default_value_t = 30)]
+        /// Archive todos older than N days (0-36500)
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(0..=36500))]
         older_than: u32,
 
         /// Actually perform the move (default is dry-run preview)

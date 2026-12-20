@@ -30,7 +30,7 @@ pub async fn execute(
     let todos = repo.list_todos(None, project.as_deref(), None).await?;
 
     let now = Utc::now();
-    let window_start = now - chrono::Duration::days(window_days as i64);
+    let window_start = super::days_before(now, window_days)?;
 
     let mut pending = 0usize;
     let mut in_progress = 0usize;
