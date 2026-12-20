@@ -339,12 +339,7 @@ async fn run() -> Result<()> {
         },
 
         Commands::Kan { project, status } => {
-            let status_filter: Option<Vec<doob::models::TodoStatus>> = status.map(|statuses| {
-                statuses
-                    .iter()
-                    .filter_map(|s| commands::kan::parse_status(s))
-                    .collect()
-            });
+            let status_filter = commands::kan::parse_statuses(&status.unwrap_or_default())?;
 
             let (todos, filter) = commands::kan::execute(repo, project, status_filter).await?;
 
@@ -478,12 +473,7 @@ async fn run() -> Result<()> {
             status,
             interval,
         } => {
-            let status_filter: Option<Vec<doob::models::TodoStatus>> = status.map(|statuses| {
-                statuses
-                    .iter()
-                    .filter_map(|s| commands::kan::parse_status(s))
-                    .collect()
-            });
+            let status_filter = commands::kan::parse_statuses(&status.unwrap_or_default())?;
             commands::watch::execute(repo, project, status_filter, interval).await?;
             Ok(())
         }
