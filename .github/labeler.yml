@@ -1,0 +1,40 @@
+rust:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/**"]
+doob-beads:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-beads/**"]
+doob-core:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-core/**"]
+doob-gh:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-gh/**"]
+doob-sqlite:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-sqlite/**"]
+doob-surrealdb:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-surrealdb/**"]
+doob-sync:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob-sync/**"]
+doob:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doob/**"]
+doobdash:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/doobdash/**"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/workflows/**", ".github/actions/**"]
+docs:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md"]
+deps:
+  - changed-files:
+      - any-glob-to-any-file:
+          ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml"]
+tests:
+  - changed-files:
+      - any-glob-to-any-file: ["tests/**", "crates/*/tests/**"]
