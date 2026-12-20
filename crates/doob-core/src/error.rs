@@ -131,22 +131,17 @@ pub fn report(err: anyhow::Error) -> miette::Report {
         DoobError::Io(_) => None,
     };
 
-    let messages: Vec<String> = err.chain().map(|cause| cause.to_string()).collect();
-    let typed_pos = err.chain().position(|cause| {
+    let chain: Vec<_> = err.chain().collect();
+    let messages: Vec<String> = chain.iter().map(|cause| cause.to_string()).collect();
+    let typed: Option<(usize, DoobError)> = chain.iter().enumerate().find_map(|(idx, cause)| {
         cause
             .downcast_ref::<DoobError>()
-            .map(|typed| clone_typed(typed).is_some())
-            .unwrap_or(false)
+            .and_then(&clone_typed)
+            .map(|owned| (idx, owned))
     });
 
-    match typed_pos {
-        Some(idx) => {
-            let typed = err
-                .chain()
-                .nth(idx)
-                .and_then(|cause| cause.downcast_ref::<DoobError>())
-                .expect("position was just computed from the same chain");
-            let owned = clone_typed(typed).expect("cloneable by position predicate");
+    match typed {
+        Some((idx, owned)) => {
             let mut report = miette::Report::new(owned);
             // Re-attach contexts inside-out so the outermost context
             // ends up as the outermost report layer.
@@ -289,7 +284,7 @@ mod tests {
 
     #[test]
     fn report__preserves_context_and_diagnostic_code() {
-        use super::{report, DoobError};
+        use super::{DoobError, report};
         let err: anyhow::Error = DoobError::TodoNotFound {
             id: "todo:abc".to_string(),
         }

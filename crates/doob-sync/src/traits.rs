@@ -10,17 +10,16 @@
 // ## Why ISP?
 //
 // Different issue trackers have different capabilities:
-// - Beads (bd CLI): Create only
 // - GitHub Issues: Create, Update, Delete
 // - Linear: Create, Update, Delete, Bidirectional sync
 //
 // With ISP, adapters implement only what they support:
 //
 // ```rust
-// // BeadsAdapter - minimal (create only)
-// impl Provider for BeadsAdapter { }
-// impl HealthCheck for BeadsAdapter { }
-// impl IssueCreator for BeadsAdapter { }
+// // ExampleAdapter - minimal (create only)
+// impl Provider for ExampleAdapter { }
+// impl HealthCheck for ExampleAdapter { }
+// impl IssueCreator for ExampleAdapter { }
 // // Automatically gets MinimalIssueTracker
 //
 // // GitHubAdapter - standard (create, update, delete)
@@ -77,7 +76,7 @@ use crate::types::{SyncError, SyncRecord, SyncableTodo};
 /// All adapters must implement this trait to identify themselves
 /// and declare their supported features.
 pub trait Provider: Send + Sync {
-    /// Provider name (e.g., "beads", "github", "linear")
+    /// Provider name (e.g., "github", "linear")
     fn name(&self) -> &str;
 
     /// Adapter version for compatibility checking
@@ -205,7 +204,7 @@ impl<T: IssueCreator> BatchIssueCreator for T {
 
 /// Minimal tracker: Only creation capability.
 ///
-/// Use this for simple CLI-based adapters like BeadsAdapter.
+/// Use this for simple CLI-based adapters.
 pub trait MinimalIssueTracker: Provider + HealthCheck + IssueCreator {}
 
 /// Standard tracker: Creation, updates, and deletion.

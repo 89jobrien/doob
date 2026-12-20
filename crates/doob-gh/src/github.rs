@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::process::{Command, Output};
 
 fn run_gh(args: &[&str], label: &str) -> Result<Output> {

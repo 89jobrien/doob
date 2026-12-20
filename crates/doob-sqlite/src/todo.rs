@@ -5,7 +5,7 @@
 //! with a typed `usize`. Row parsing is strict (see `crate::row`):
 //! corrupt status/JSON/datetime values are errors, never defaults.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use chrono::Utc;
 use rusqlite::params;
@@ -322,17 +322,15 @@ impl TodoRepository for TodoRepositoryImpl {
                     return Err(DoobError::TodoNotFound {
                         id: record_id.to_string(),
                     }
-                    .into())
+                    .into());
                 }
                 Some("completed" | "cancelled") => {}
-                Some(other) => {
-                    return Err(DoobError::InvalidInput {
-                        message: format!(
+                Some(other) => return Err(DoobError::InvalidInput {
+                    message: format!(
                         "Todo {record_id} is not completed or cancelled (current status: {other})"
                     ),
-                    }
-                    .into())
                 }
+                .into()),
             }
             conn.execute(
                 "UPDATE todo SET status = 'pending', completed_at = NULL, updated_at = ?1

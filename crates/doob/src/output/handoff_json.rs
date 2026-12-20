@@ -1,6 +1,6 @@
 use crate::commands::handoff::sync::SyncSummary;
 use crate::models::handoff_item::HandoffItem;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub fn format_list(items: &[HandoffItem]) -> Value {
     json!(items)

@@ -1,25 +1,43 @@
 project: doob
 id: doob
-updated: 2026-07-15
+updated: 20261216.220837
 items:
-- id: doob-17
+- id: doob-18
   doob_uuid: null
-  name: sqlite-adapter
-  priority: P2
+  name: surrealdb-3-upgrade
+  priority: P1
   status: open
-  title: 'feat: implement SQLite adapter behind sqlite-backend feature flag'
+  title: 'Upgrade surrealdb 2.x to 3.x for RUSTSEC-2026-0452/0453/0454'
   description: |
-    Stub created during feature-flags session. Implement rusqlite-backed
-    TodoRepository, HandoffRepository, ArchiveRepository. Store at
-    ~/.ctx/doob/doob.sqlite3. Run migrations on first connect via db/sqlite.rs.
-    Optional sqlite-vec extension for vector search.
+    cargo audit on the committed lockfile reports surrealdb 2.7.0
+    (RUSTSEC-2026-0453, fix >=3.3.0), surrealdb-core 2.7.0
+    (RUSTSEC-2026-0454, fix >=4.0.0), and surrealkv 0.9.3
+    (RUSTSEC-2026-0452, fix >=1.2.0). serde_json and rusqlite/libsqlite3-sys
+    advisories were already patched in PR #36. Scope the 3.x API migration
+    (SurrealDB query/Content changes per AGENTS.md gotchas) as its own task.
   files:
-  - crates/doob-core/src/ports.rs
-  - crates/doob-core/src/models/
-  - crates/doob/Cargo.toml
+  - crates/doob-surrealdb/Cargo.toml
+  - crates/doob-core/Cargo.toml
+  - Cargo.toml
   completed: null
   extra: []
 log:
+- date: '20261216.220837'
+  session: 4
+  summary: 'Conventions update (PR #36): edition 2024 + resolver 3, shared workspace deps, toolchain pin, production unwrap/expect lint gates, removed unused doob-beads crate, committed Cargo.lock, patched serde_json/rusqlite past advisories; synced AGENTS.md/CLAUDE.md with actual tooling. Compile and Test CI green; audit/review remain red only on pre-existing surrealdb 2.x advisories.'
+  commits:
+  - sha: 1f5c506
+    branch: feat/conventions-update
+  - sha: bbc9591
+    branch: feat/conventions-update
+  - sha: 92bb0f6
+    branch: feat/conventions-update
+  - sha: 4127049
+    branch: feat/conventions-update
+  - sha: a128950
+    branch: feat/conventions-update
+  - sha: 31fc2d6
+    branch: feat/conventions-update
 - date: 20260511::110118
   summary: 'Hexagonal crate split: extracted doob-core, doob-sync, doob-surrealdb, doob-beads, doob-gh from monolithic crate. Fixed SurrealDB Thing deserialization; 171/171 integration tests now pass.'
   commits: []

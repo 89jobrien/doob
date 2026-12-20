@@ -14,7 +14,7 @@ use crate::ports::TodoRepository;
 use anyhow::Result;
 use std::io::Write;
 use tokio::signal;
-use tokio::time::{interval, Duration};
+use tokio::time::{Duration, interval};
 
 /// Interval floor: 0 would spin the render loop (and hammer the DB)
 /// as fast as ticks complete.

@@ -14,7 +14,7 @@ updates:
     groups:
       actions:
         patterns:
-          - '*'
+          - "*"
         update-types:
           - patch
           - minor

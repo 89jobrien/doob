@@ -4,9 +4,26 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+# Inlined instead of the org reusable workflow
+# (89jobrien/.github/.github/workflows/dependency-review.yml):
+# that reusable job never checks out this repo, so
+# actions/dependency-review-action cannot read
+# .github/dependency-review-config.yml (allow-ghsas) and always
+# fails on the accepted surrealdb 2.x advisories. Keep this in
+# sync with the reusable workflow's fail-on-severity if it gains
+# checkout + config passthrough upstream.
 jobs:
   review:
+    name: review
     permissions:
       contents: read
       pull-requests: write
-    uses: 89jobrien/.github/.github/workflows/dependency-review.yml@main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: true
+          config-file: .github/dependency-review-config.yml

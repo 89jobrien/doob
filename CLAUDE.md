@@ -16,8 +16,8 @@
 ## Development
 
 - `cargo install --path crates/doob` — reinstall binary (release by default; `--release` flag is invalid)
-- `cargo test --all-features` — run tests
-- `cargo clippy` — lint checks
+- `cargo nextest run --workspace` — run tests (CI canonical; `cargo test --all-features` also works)
+- `cargo clippy --workspace --all-targets -- -D warnings` — lint checks
 - Wipe DB: `rm -rf ~/.ctx/doob/db` — safe; re-sync from HANDOFF.yaml to repopulate
 
 ### CI Gate
@@ -30,10 +30,13 @@
 
 Covers:
 
-- `cargo fmt --all --check` — code formatting (fails if not formatted)
-- `cargo clippy` — linting (fails on warnings)
+- `cargo fmt -- --check` — code formatting (fails if not formatted)
+- `cargo clippy -- -D warnings` — linting (fails on warnings)
 - `cargo test --all-features` — unit + integration tests
-- `cargo deny check` — audit dependencies and licenses
+- `cargo audit` — audit dependencies
+
+GitHub CI (`.github/workflows/ci.yml`) is canonical and additionally runs
+fmt/clippy workspace-wide, nextest, `cargo deny check`, and `cargo machete`.
 
 Run before pushing. CI will run the same checks — local gate prevents CI delays.
 

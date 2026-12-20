@@ -9,7 +9,7 @@
 use crate::error::DoobError;
 use crate::models::Todo;
 use crate::ports::TodoRepository;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 /// Highest assignable priority. `0` means unprioritized (the default
 /// for new todos) and is explicitly allowed here.

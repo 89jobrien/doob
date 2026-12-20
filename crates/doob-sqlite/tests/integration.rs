@@ -1,7 +1,8 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use doob_core::models::handoff::HandoffState;
 use doob_core::ports::{HandoffRepository, HandoffSessionRepository, NewTodo, TodoRepository};
 use doob_sqlite::{
-    create_connection, HandoffRepositoryImpl, HandoffSessionRepositoryImpl, TodoRepositoryImpl,
+    HandoffRepositoryImpl, HandoffSessionRepositoryImpl, TodoRepositoryImpl, create_connection,
 };
 use tempfile::tempdir;
 
@@ -346,10 +347,11 @@ async fn parity_due_rejects_garbage() {
         }])
         .await
         .unwrap();
-    assert!(repo
-        .set_due_date(t[0].id.as_ref().unwrap(), Some("not-a-date"))
-        .await
-        .is_err());
+    assert!(
+        repo.set_due_date(t[0].id.as_ref().unwrap(), Some("not-a-date"))
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
