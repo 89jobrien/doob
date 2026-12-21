@@ -142,8 +142,10 @@ pub struct App {
     #[allow(dead_code)]
     pub db_offset: usize,
     pub db_search: String,
-    #[allow(dead_code)]
     pub db_load_requested: bool,
+    /// In-flight background DB load (see `db::spawn_load_todos`).
+    /// `None` when no load is running.
+    pub db_rx: Option<std::sync::mpsc::Receiver<anyhow::Result<Vec<crate::db::DbTodo>>>>,
 }
 
 impl App {
@@ -173,6 +175,24 @@ impl App {
             db_offset: 0,
             db_search: String::new(),
             db_load_requested: false,
+            db_rx: None,
+        }
+    }
+
+    /// Apply a finished background DB load. On error the previous row
+    /// list is kept (stale-but-visible beats an empty tab) and the
+    /// error is shown in the DB tab's status line.
+    pub fn accept_db_result(&mut self, result: anyhow::Result<Vec<crate::db::DbTodo>>) {
+        match result {
+            Ok(todos) => {
+                self.db_todos = todos;
+                self.db_selected = 0;
+                self.db_loaded = true;
+                self.db_error = None;
+            }
+            Err(e) => {
+                self.db_error = Some(format!("DB error: {e}"));
+            }
         }
     }
 
@@ -548,6 +568,29 @@ mod tests {
         app.db_search = "doob".into();
         assert_eq!(app.db_filtered().len(), 1);
         assert_eq!(app.db_filtered()[0].id, "t1");
+    }
+
+    #[test]
+    fn accept_db_result__ok_and_err_update_state() {
+        let mut app = make_app(1);
+        app.db_error = Some("stale error".into());
+
+        app.accept_db_result(Ok(vec![crate::db::DbTodo {
+            id: "todo:1".into(),
+            title: "Loaded".into(),
+            status: "pending".into(),
+            project: "p".into(),
+            priority: "1".into(),
+            notes: vec![],
+        }]));
+        assert!(app.db_loaded);
+        assert_eq!(app.db_todos.len(), 1);
+        assert!(app.db_error.is_none(), "success clears the stale error");
+
+        app.accept_db_result(Err(anyhow::anyhow!("boom")));
+        let err = app.db_error.expect("error recorded");
+        assert!(err.contains("boom"), "got: {err}");
+        assert_eq!(app.db_todos.len(), 1, "rows survive a failed reload");
     }
 
     #[test]

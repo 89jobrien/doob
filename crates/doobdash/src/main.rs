@@ -11,7 +11,6 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
-use db::TodoStore;
 use ratatui::{Terminal, backend::CrosstermBackend};
 use std::{env, io, path::PathBuf, process::Command, time::Duration};
 
@@ -89,23 +88,28 @@ fn run_app<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>, app: &mut A
             }
         }
 
-        // Lazy DB load when DB tab first activated
-        if app.db_load_requested && !app.db_loaded {
+        // Lazy DB load when DB tab first activated. The query runs on a
+        // background thread; this loop only polls the channel, so the
+        // UI keeps redrawing while the load is in flight.
+        if app.db_load_requested && !app.db_loaded && app.db_rx.is_none() {
             app.db_load_requested = false;
             match db::SurrealKvAdapter::default_path() {
-                Ok(adapter) => match adapter.list_todos() {
-                    Ok(todos) => {
-                        app.db_todos = todos;
-                        app.db_selected = 0;
-                        app.db_loaded = true;
-                        app.db_error = None;
-                    }
-                    Err(e) => {
-                        app.db_error = Some(format!("DB error: {e}"));
-                    }
-                },
+                Ok(adapter) => app.db_rx = Some(adapter.spawn_load()),
                 Err(e) => {
                     app.db_error = Some(format!("DB path error: {e}"));
+                }
+            }
+        }
+        if let Some(rx) = app.db_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(result) => {
+                    app.accept_db_result(result);
+                    app.db_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    app.accept_db_result(Err(anyhow::anyhow!("DB loader thread exited")));
+                    app.db_rx = None;
                 }
             }
         }
