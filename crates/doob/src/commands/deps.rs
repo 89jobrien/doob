@@ -9,6 +9,10 @@ use anyhow::Result;
 /// `--blocked-by` are also specified, the intent is ambiguous. This function
 /// enforces a clear rule: only the first todo gets the dep links. If the
 /// caller passes an empty `todos` slice nothing is done.
+///
+/// Every referenced uuid is verified to exist first: a typo'd uuid used to
+/// be stored verbatim, leaving a dangling dependency that silently never
+/// resolves to a todo.
 pub async fn apply_batch_deps(
     repo: &dyn TodoRepository,
     todos: &[Todo],
@@ -17,6 +21,11 @@ pub async fn apply_batch_deps(
 ) -> Result<()> {
     if blocks.is_empty() && blocked_by.is_empty() {
         return Ok(());
+    }
+    for uuid in blocks.iter().chain(blocked_by) {
+        if repo.get_todo_by_uuid(uuid).await?.is_none() {
+            return Err(DoobError::TodoNotFound { id: uuid.clone() }.into());
+        }
     }
     if let Some(first) = todos.first() {
         repo.link_deps(&first.uuid, blocks, blocked_by).await?;

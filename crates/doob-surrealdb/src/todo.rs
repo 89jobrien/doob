@@ -374,6 +374,28 @@ impl TodoRepository for TodoRepositoryImpl {
     }
 
     async fn link_deps(&self, uuid: &str, blocks: &[String], blocked_by: &[String]) -> Result<()> {
+        // UPDATE ... WHERE matches zero rows without erroring, so a
+        // bogus uuid used to be a silent success. Check existence
+        // first (parity with the SQLite adapter) and report it.
+        // Raw interpolation, not a bind: parameterized SELECTs silently
+        // no-op on SurrealDB 2.x (issue #6271) and would return every
+        // row, making the check useless. uuid is escaped like any
+        // other interpolated string (see doob_core::ids docs).
+        let mut found = self
+            .db
+            .query(format!(
+                "SELECT uuid FROM todo WHERE uuid = '{}' LIMIT 1",
+                escape_sql_string(uuid)
+            ))
+            .await?;
+        let rows: Vec<serde_json::Value> = found.take(0)?;
+        if rows.is_empty() {
+            return Err(DoobError::TodoNotFound {
+                id: uuid.to_string(),
+            }
+            .into());
+        }
+
         self.db
             .query("UPDATE todo SET blocks = $blocks, blocked_by = $blocked_by WHERE uuid = $uuid")
             .bind(("uuid", uuid.to_string()))

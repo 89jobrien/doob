@@ -63,6 +63,33 @@ fn schema_works_without_a_working_database() {
 }
 
 #[test]
+fn add_with_bad_blocks_still_reports_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+
+    // Dep linking fails (no such uuid) but the todo IS created. The
+    // command must still report the creation, then exit non-zero.
+    let assert = Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["todo", "add", "Kept", "--blocks", "no-such-uuid"])
+        .assert()
+        .failure();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    assert!(
+        stdout.contains("Created todo: Kept"),
+        "creation must be reported even when dep linking fails:\n{stdout}"
+    );
+
+    // …and the todo really exists.
+    let (out, ok) = run(&db, &["--json", "todo", "list"]);
+    assert!(ok);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["count"], 1);
+}
+
+#[test]
 fn gh_sync_invalid_uuid_fails() {
     use predicates::prelude::*;
 

@@ -157,8 +157,13 @@ async fn run() -> Result<()> {
 
                 let blocks_list = blocks.unwrap_or_default();
                 let blocked_by_list = blocked_by.unwrap_or_default();
-                commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
-                    .await?;
+                // Link deps AFTER reporting: the todos already exist when
+                // linking fails, so propagating the error first would
+                // tell the user "add failed" about rows that were
+                // created. Capture the result, report, then surface it.
+                let deps_result =
+                    commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
+                        .await;
 
                 if cli.json {
                     // Agents need the created ids/uuids — the human
@@ -172,6 +177,7 @@ async fn run() -> Result<()> {
                         println!("✓ Created todo: {}", todo.content);
                     }
                 }
+                deps_result?;
 
                 cache::refresh(repo).await;
                 Ok(())
