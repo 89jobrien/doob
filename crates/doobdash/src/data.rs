@@ -23,6 +23,9 @@ pub struct YamlItem {
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// Project name, when the item carries one (optional in HANDOFF.yaml).
+    #[serde(default)]
+    pub project: Option<String>,
     #[serde(default)]
     pub extra: Vec<ExtraEntry>,
 }

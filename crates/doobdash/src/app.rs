@@ -231,9 +231,20 @@ impl App {
             .enumerate()
             .filter(|(_, item)| col.matches_status(&item.status))
             .filter(|(_, item)| {
+                // Search every human-visible/identifying field, not just
+                // title+id: users type what they saw in the overlay
+                // (description text, project name) and expect a hit.
                 q.is_empty()
                     || item.title.to_lowercase().contains(&q)
                     || item.id.to_lowercase().contains(&q)
+                    || item
+                        .description
+                        .as_deref()
+                        .is_some_and(|d| d.to_lowercase().contains(&q))
+                    || item
+                        .project
+                        .as_deref()
+                        .is_some_and(|p| p.to_lowercase().contains(&q))
             })
             .map(|(i, _)| i)
             .collect()
@@ -415,6 +426,7 @@ mod tests {
                 status: s.to_string(),
                 title: format!("Item {i}"),
                 description: None,
+                project: None,
                 extra: vec![],
             })
             .collect();
@@ -444,6 +456,42 @@ mod tests {
         app.col_selected[0] = 0;
         app.select_prev();
         assert_eq!(app.col_selected[0], 0); // clamped at 0
+    }
+
+    #[test]
+    fn test_search_matches_description_and_project() {
+        let items = vec![
+            YamlItem {
+                id: "a".into(),
+                status: "open".into(),
+                title: "Alpha".into(),
+                description: Some("hidden needle".into()),
+                project: Some("proj-x".into()),
+                ..Default::default()
+            },
+            YamlItem {
+                id: "b".into(),
+                status: "open".into(),
+                title: "Beta".into(),
+                ..Default::default()
+            },
+        ];
+        let mut app = App::new(HandoffData {
+            items,
+            ..Default::default()
+        });
+
+        app.search_query = "needle".into();
+        let hits = app.col_items(Column::Active);
+        assert_eq!(hits.len(), 1, "description must be searchable");
+        assert_eq!(hits[0], 0);
+
+        app.search_query = "proj-x".into();
+        assert_eq!(
+            app.col_items(Column::Active).len(),
+            1,
+            "project must be searchable"
+        );
     }
 
     #[test]
