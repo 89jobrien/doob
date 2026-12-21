@@ -144,12 +144,11 @@ async fn run(command: Commands, json: bool, db_path: Option<String>) -> Result<(
         let conn = doob_sqlite::create_connection(db_path.as_deref())?;
         let repo = doob_sqlite::TodoRepositoryImpl::new(conn.clone());
         let handoff = doob_sqlite::HandoffRepositoryImpl::new(conn.clone());
-        // Archive not yet implemented in SQLite — use todo repo as placeholder
-        // TODO: implement ArchiveRepositoryImpl for SQLite
+        let archive = doob_sqlite::ArchiveRepositoryImpl::new(conn.clone());
         (
             Box::new(repo) as Box<dyn doob_core::ports::TodoRepository>,
             Box::new(handoff) as Box<dyn doob_core::ports::HandoffRepository>,
-            None::<Box<dyn doob_core::ports::ArchiveRepository>>,
+            Some(Box::new(archive) as Box<dyn doob_core::ports::ArchiveRepository>),
         )
     };
 
@@ -413,7 +412,8 @@ async fn run(command: Commands, json: bool, db_path: Option<String>) -> Result<(
 
         Commands::Archive { action } => {
             let archive_repo = archive_repo_box.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("Archive is not yet supported with the SQLite backend")
+                // Defensive: every compiled backend provides an archive repo.
+                anyhow::anyhow!("archive backend unavailable in this build")
             })?;
             let archive_repo: &dyn doob_core::ports::ArchiveRepository = archive_repo.as_ref();
             match action {

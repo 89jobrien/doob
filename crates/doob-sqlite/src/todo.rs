@@ -44,7 +44,7 @@ fn status_str(s: &TodoStatus) -> &'static str {
     s.as_str()
 }
 
-fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
+pub(crate) fn row_to_todo(row: &rusqlite::Row<'_>) -> rusqlite::Result<Todo> {
     let id_val: Option<i64> = row.get("id")?;
     let status_str: String = row.get("status")?;
     let tags_json: String = row.get("tags")?;
