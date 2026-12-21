@@ -79,6 +79,21 @@ pub enum DoobError {
 }
 
 impl DoobError {
+    /// Stable machine-readable kind (kebab-case), used in `--json`
+    /// error payloads. Part of the CLI contract: agents branch on
+    /// these strings, so rename only with a documented breaking change.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            DoobError::TodoNotFound { .. } => "todo_not_found",
+            DoobError::NoteNotFound { .. } => "note_not_found",
+            DoobError::HandoffNotFound { .. } => "handoff_not_found",
+            DoobError::InvalidInput { .. } => "invalid_input",
+            DoobError::DatabaseError { .. } => "database_error",
+            DoobError::Parse { .. } => "parse_error",
+            DoobError::Io(_) => "io_error",
+        }
+    }
+
     /// Process exit code for this variant. This mapping is the single
     /// source of truth — `ExitCode::from_error` prefers it over strings.
     pub fn exit_code(&self) -> ExitCode {
@@ -156,7 +171,7 @@ pub fn report(err: anyhow::Error) -> miette::Report {
 
 /// Process exit codes. Values are part of the CLI contract (agents and
 /// shell scripts branch on them), so variants are numbered explicitly.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitCode {
     Success = 0,
     TodoNotFound = 1,
@@ -168,6 +183,20 @@ pub enum ExitCode {
 }
 
 impl ExitCode {
+    /// Coarse machine-readable kind for untyped errors (`--json`
+    /// payloads); a typed [`DoobError`] in the chain wins over this.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ExitCode::Success => "ok",
+            ExitCode::TodoNotFound => "not_found",
+            ExitCode::InvalidInput => "invalid_input",
+            ExitCode::DatabaseError => "database_error",
+            ExitCode::ContextError => "context_error",
+            ExitCode::IoError => "io_error",
+            ExitCode::ParseError => "parse_error",
+        }
+    }
+
     /// Derive the exit code for an anyhow error chain.
     ///
     /// Precedence: a [`DoobError`] variant anywhere in the chain wins

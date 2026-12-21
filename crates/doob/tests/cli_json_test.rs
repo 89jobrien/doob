@@ -44,6 +44,37 @@ fn cli_json_complete_returns_count() {
 }
 
 #[test]
+fn json_error_is_machine_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+
+    // Under --json, failures must be parseable too: agents branch on
+    // `error.kind` and `error.exit_code`, not on prose.
+    let assert = Command::cargo_bin("doob")
+        .expect("doob binary")
+        .arg("--db")
+        .arg(&db)
+        .args(["--json", "todo", "complete", "todo:999999"])
+        .assert()
+        .code(1);
+
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    let v: serde_json::Value =
+        serde_json::from_str(stderr.trim()).expect("stderr must be JSON under --json");
+    assert_eq!(v["error"]["kind"], "todo_not_found");
+    assert_eq!(v["error"]["exit_code"], 1);
+    assert!(
+        v["error"]["message"].as_str().unwrap().contains("999999"),
+        "message must carry the failing id: {v}"
+    );
+    assert_eq!(
+        assert.get_output().stdout.len(),
+        0,
+        "stdout stays clean on errors"
+    );
+}
+
+#[test]
 fn schema_works_without_a_working_database() {
     // Discovery must not depend on storage: a bogus --db path would
     // fail connection setup, but `schema` is static data.
