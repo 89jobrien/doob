@@ -1,6 +1,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(non_snake_case)]
 mod common;
 use common::setup_test_db;
+
+#[tokio::test]
+async fn window_start__huge_day_count_errors_not_panics() {
+    // `Utc::now() - Duration::days(u32::MAX as i64)` is out of chrono's
+    // range and panics. An absurd --window must be a normal error.
+    let db = setup_test_db().await;
+    let result = doob::commands::stats::execute(&db, None, u32::MAX).await;
+    assert!(result.is_err(), "huge window must error, not panic");
+}
 
 #[tokio::test]
 async fn test_stats_empty_db() {

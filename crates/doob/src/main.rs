@@ -157,8 +157,13 @@ async fn run() -> Result<()> {
 
                 let blocks_list = blocks.unwrap_or_default();
                 let blocked_by_list = blocked_by.unwrap_or_default();
-                commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
-                    .await?;
+                // Link deps AFTER reporting: the todos already exist when
+                // linking fails, so propagating the error first would
+                // tell the user "add failed" about rows that were
+                // created. Capture the result, report, then surface it.
+                let deps_result =
+                    commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
+                        .await;
 
                 if cli.json {
                     // Agents need the created ids/uuids — the human
@@ -172,6 +177,7 @@ async fn run() -> Result<()> {
                         println!("✓ Created todo: {}", todo.content);
                     }
                 }
+                deps_result?;
 
                 cache::refresh(repo).await;
                 Ok(())
@@ -339,12 +345,7 @@ async fn run() -> Result<()> {
         },
 
         Commands::Kan { project, status } => {
-            let status_filter: Option<Vec<doob::models::TodoStatus>> = status.map(|statuses| {
-                statuses
-                    .iter()
-                    .filter_map(|s| commands::kan::parse_status(s))
-                    .collect()
-            });
+            let status_filter = commands::kan::parse_statuses(&status.unwrap_or_default())?;
 
             let (todos, filter) = commands::kan::execute(repo, project, status_filter).await?;
 
@@ -478,12 +479,7 @@ async fn run() -> Result<()> {
             status,
             interval,
         } => {
-            let status_filter: Option<Vec<doob::models::TodoStatus>> = status.map(|statuses| {
-                statuses
-                    .iter()
-                    .filter_map(|s| commands::kan::parse_status(s))
-                    .collect()
-            });
+            let status_filter = commands::kan::parse_statuses(&status.unwrap_or_default())?;
             commands::watch::execute(repo, project, status_filter, interval).await?;
             Ok(())
         }

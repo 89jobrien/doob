@@ -183,3 +183,38 @@ async fn test_search_case_insensitive() {
 
     assert_eq!(results.todos.len(), 1);
 }
+
+#[tokio::test]
+async fn search_type_unknown_is_an_error() {
+    let db = setup_test_db().await;
+
+    // A typo ("todos", "ALL") used to silently mean "search both".
+    let result =
+        doob::commands::search::execute(&db, "x".to_string(), "todos".to_string(), None).await;
+
+    let msg = match result {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("unknown --type must error, not search everything"),
+    };
+    assert!(
+        msg.contains("todos"),
+        "error must name the bad value: {msg}"
+    );
+    assert!(msg.contains("todo"), "error must list valid values: {msg}");
+}
+
+#[tokio::test]
+async fn search_type_is_case_insensitive() {
+    let db = setup_test_db().await;
+
+    doob::commands::add::execute(&db, vec!["Mixed case".to_string()], None, None, None, None)
+        .await
+        .unwrap();
+
+    let results =
+        doob::commands::search::execute(&db, "mixed".to_string(), "TODO".to_string(), None)
+            .await
+            .expect("--type TODO should be accepted as todo");
+    assert_eq!(results.todos.len(), 1);
+    assert!(results.notes.is_empty());
+}

@@ -16,6 +16,46 @@ pub mod undo;
 pub mod update;
 pub mod watch;
 
+/// Aggregates per-id results for batch mutations (complete, remove,
+/// undo, note remove).
+///
+/// Why not fail-fast (`for id { op(id).await? }`)? With `[bad, good]`
+/// the old loops aborted at `bad`, never attempted `good`, and
+/// returned an error that said nothing about what had already been
+/// applied. Callers could not tell a no-op failure from a half-done
+/// one. This records every outcome, always attempts every id, and
+/// returns an error that names each failure plus the success count.
+#[derive(Debug, Default)]
+pub struct BatchOutcome {
+    succeeded: usize,
+    failures: Vec<String>,
+}
+
+impl BatchOutcome {
+    /// Record the result of one id's operation.
+    pub fn record(&mut self, id: &str, result: anyhow::Result<()>) {
+        match result {
+            Ok(()) => self.succeeded += 1,
+            Err(e) => self.failures.push(format!("{id}: {e}")),
+        }
+    }
+
+    /// Success count if everything worked; otherwise one error
+    /// summarizing the partial application.
+    pub fn finish(self) -> anyhow::Result<usize> {
+        if self.failures.is_empty() {
+            Ok(self.succeeded)
+        } else {
+            Err(anyhow::anyhow!(
+                "{} succeeded, {} failed:\n  {}",
+                self.succeeded,
+                self.failures.len(),
+                self.failures.join("\n  ")
+            ))
+        }
+    }
+}
+
 /// Normalize a todo ID to the `todo:<id>` record format.
 pub fn normalize_id(id: String) -> String {
     if id.contains(':') {
@@ -39,6 +79,26 @@ pub fn quote_record_id(record_id: &str) -> String {
     } else {
         record_id.to_string()
     }
+}
+
+/// `now` minus `days`, as a fallible computation.
+///
+/// `Utc::now() - chrono::Duration::days(n)` panics when the result
+/// leaves chrono's representable range (e.g. `--window 4294967295`),
+/// turning a bad CLI argument into a crash. Both `stats --window`
+/// and `archive --older-than` go through this instead.
+pub fn days_before(
+    now: chrono::DateTime<chrono::Utc>,
+    days: u32,
+) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+    chrono::Duration::try_days(i64::from(days))
+        .and_then(|d| now.checked_sub_signed(d))
+        .ok_or_else(|| {
+            crate::error::DoobError::InvalidInput {
+                message: format!("{days} days is out of range for a date window"),
+            }
+            .into()
+        })
 }
 
 #[cfg(test)]

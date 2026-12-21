@@ -1,9 +1,39 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(non_snake_case)]
 mod common;
 
 use common::setup_test_db;
 use doob::models::TodoStatus;
 use doob::output::kanban::render_board;
+
+#[test]
+fn parse_statuses__unknown_is_an_error() {
+    // A typo'd --status used to be dropped by filter_map, so an
+    // all-typo filter silently rendered an empty board.
+    let err = doob::commands::kan::parse_statuses(&["pending".to_string(), "done".to_string()])
+        .expect_err("unknown status must error");
+    let msg = err.to_string();
+    assert!(msg.contains("done"), "must name the bad value: {msg}");
+    assert!(msg.contains("cancelled"), "must list valid values: {msg}");
+}
+
+#[test]
+fn parse_statuses__accepts_known_values_case_insensitively() {
+    let parsed = doob::commands::kan::parse_statuses(&[
+        "Pending".to_string(),
+        "in-progress".to_string(),
+        "COMPLETED".to_string(),
+    ])
+    .expect("known statuses");
+    assert_eq!(
+        parsed,
+        Some(vec![
+            TodoStatus::Pending,
+            TodoStatus::InProgress,
+            TodoStatus::Completed
+        ])
+    );
+}
 
 #[tokio::test]
 async fn test_kan_empty() {

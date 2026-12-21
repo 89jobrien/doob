@@ -9,11 +9,18 @@
 //! `doob_core::models::Todo` — one schema definition, in the domain
 //! crate, shared by every reader.
 //!
-//! `SurrealKvAdapter` blocks the UI thread on a `block_on` while the
-//! DB loads; acceptable for a lazy one-shot load behind the DB tab,
-//! but this must not be called from the render loop.
+//! Loading happens on a dedicated background thread (its own
+//! current-thread tokio runtime) and the result arrives over a
+//! channel: the TUI event loop polls `try_recv` and never blocks on
+//! the database. The old adapter used `block_in_place` +
+//! `Handle::current().block_on(..)` from inside the render loop,
+//! which froze the UI for the whole query.
 
 use anyhow::Result;
+use std::sync::mpsc::Receiver;
+
+/// A load finished (or failed): the channel payload.
+pub type LoadResult = Result<Vec<DbTodo>>;
 
 /// Domain type — doobdash's view of a todo from the DB.
 /// Deliberately separate from doob's internal Todo model.
@@ -30,24 +37,16 @@ pub struct DbTodo {
     pub notes: Vec<String>,
 }
 
-/// Port: anything that can supply a list of todos.
-#[allow(dead_code)]
-pub trait TodoStore: Send + Sync {
-    fn list_todos(&self) -> Result<Vec<DbTodo>>;
-}
-
 // ---------------------------------------------------------------------------
 // SurrealKV adapter
 // ---------------------------------------------------------------------------
 
-#[allow(dead_code)]
 pub struct SurrealKvAdapter {
     db_path: std::path::PathBuf,
 }
 
 impl SurrealKvAdapter {
     /// Use default path: ~/.ctx/doob/db/
-    #[allow(dead_code)]
     pub fn default_path() -> Result<Self> {
         let home = dirs_next::home_dir()
             .ok_or_else(|| anyhow::anyhow!("cannot determine home directory"))?;
@@ -55,16 +54,28 @@ impl SurrealKvAdapter {
             db_path: home.join(".ctx/doob/db"),
         })
     }
-}
 
-impl TodoStore for SurrealKvAdapter {
-    fn list_todos(&self) -> Result<Vec<DbTodo>> {
-        // SurrealDB requires a tokio runtime — use block_in_place since doobdash
-        // runs inside a tokio::main context.
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current()
-                .block_on(async { list_todos_async(&self.db_path).await })
-        })
+    /// Start loading todos on a background thread and return the
+    /// receiver. The caller polls `try_recv` from its event loop and
+    /// hands the payload to `App::accept_db_result`.
+    pub fn spawn_load(&self) -> Receiver<LoadResult> {
+        let db_path = self.db_path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // The thread owns its runtime: SurrealKV is async and
+            // must not borrow the UI's runtime, and blocking a
+            // worker thread is exactly what froze the TUI before.
+            let result = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt.block_on(list_todos_async(&db_path)),
+                Err(e) => Err(e.into()),
+            };
+            // Receiver dropped (app quit) is fine: nobody to tell.
+            let _ = tx.send(result);
+        });
+        rx
     }
 }
 
@@ -132,42 +143,9 @@ fn parse_todo(mut v: serde_json::Value) -> Option<DbTodo> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// In-memory test double
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-pub struct InMemoryStore {
-    pub todos: Vec<DbTodo>,
-}
-
-#[cfg(test)]
-impl TodoStore for InMemoryStore {
-    fn list_todos(&self) -> Result<Vec<DbTodo>> {
-        Ok(self.todos.clone())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_in_memory_store_returns_todos() {
-        let store = InMemoryStore {
-            todos: vec![DbTodo {
-                id: "todo:abc".into(),
-                title: "Write tests".into(),
-                status: "open".into(),
-                project: "doob".into(),
-                priority: "P1".into(),
-                notes: vec![],
-            }],
-        };
-        let result = store.list_todos().unwrap();
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].title, "Write tests");
-    }
 
     #[test]
     fn test_parse_todo_missing_id_returns_none() {

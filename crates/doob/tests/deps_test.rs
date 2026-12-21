@@ -1,6 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 use common::setup_test_db;
+use doob::ports::TodoRepository;
+
+#[tokio::test]
+async fn link_deps_nonexistent_uuid_errors() {
+    let db = setup_test_db().await;
+    let result = db.link_deps("no-such-uuid", &[], &[]).await;
+    assert!(result.is_err(), "linking deps on a missing uuid must error");
+}
 
 /// Regression test for GH #7: batch add with --blocks/--blocked-by must only
 /// link deps to the first created todo, not to every todo in the batch.
