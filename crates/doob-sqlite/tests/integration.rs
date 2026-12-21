@@ -245,6 +245,105 @@ async fn session_state_save_load() {
 }
 
 #[tokio::test]
+async fn archive_round_trip() {
+    use doob_core::ports::ArchiveRepository;
+    use doob_sqlite::ArchiveRepositoryImpl;
+
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+    let archive = ArchiveRepositoryImpl::new(conn.clone());
+
+    let t = repo
+        .create_todos(vec![NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "Archive me".into(),
+            priority: 2,
+            project: Some("proj".into()),
+            file_path: None,
+            tags: vec!["tag".into()],
+        }])
+        .await
+        .expect("create");
+    let id = t[0].id.clone().expect("id");
+    repo.complete_todo(&id).await.expect("complete");
+
+    // Age the row so it falls before the cutoff.
+    conn.with_conn(|c| {
+        c.execute("UPDATE todo SET updated_at = '2020-01-01T00:00:00Z'", [])?;
+        Ok(())
+    })
+    .expect("age row");
+
+    let cutoff = chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string();
+    let candidates = archive
+        .find_archive_candidates(&cutoff, None)
+        .await
+        .expect("find candidates");
+    assert_eq!(candidates.len(), 1, "completed + old row is a candidate");
+
+    archive.archive_todo(&candidates[0]).await.expect("archive");
+
+    // Moved, not copied: gone from todo, present in archive.
+    assert!(repo.get_todo(&id).await.expect("get").is_none());
+    let archived = archive.list_archived(None, None).await.expect("list");
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].content, "Archive me");
+    assert_eq!(archived[0].status, "completed");
+    assert_eq!(archived[0].tags, vec!["tag".to_string()]);
+    assert_eq!(archived[0].project.as_deref(), Some("proj"));
+}
+
+#[tokio::test]
+async fn archive_skips_pending_and_recent_todos() {
+    use doob_core::ports::ArchiveRepository;
+    use doob_sqlite::ArchiveRepositoryImpl;
+
+    let conn = test_conn();
+    let repo = TodoRepositoryImpl::new(conn.clone());
+    let archive = ArchiveRepositoryImpl::new(conn);
+
+    repo.create_todos(vec![
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "still pending".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        },
+        NewTodo {
+            uuid: uuid::Uuid::new_v4().to_string(),
+            content: "just completed".into(),
+            priority: 1,
+            project: None,
+            file_path: None,
+            tags: vec![],
+        },
+    ])
+    .await
+    .expect("create");
+    let all = repo.list_todos(None, None, None).await.expect("list");
+    repo.complete_todo(all[1].id.as_ref().expect("id"))
+        .await
+        .expect("complete");
+
+    // Cutoff in the past: the just-completed row is newer than it.
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(1))
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string();
+    let candidates = archive
+        .find_archive_candidates(&cutoff, None)
+        .await
+        .expect("find candidates");
+    assert!(
+        candidates.is_empty(),
+        "pending and recent rows must not be candidates"
+    );
+}
+
+#[tokio::test]
 async fn corrupt_status_surfaces_as_error() {
     let conn = test_conn();
     let repo = TodoRepositoryImpl::new(conn.clone());

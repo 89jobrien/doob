@@ -75,32 +75,63 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
+/// Machine-readable error payload for `--json` mode (stderr).
+///
+/// Contract for agents: `error.kind` is a stable kebab-case string,
+/// `error.exit_code` mirrors the process exit code, `error.message`
+/// is the full anyhow chain. Human (miette) rendering stays the
+/// default when `--json` is not set.
+fn json_error_payload(err: &anyhow::Error, code: &ExitCode) -> serde_json::Value {
+    let kind = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<doob::error::DoobError>())
+        .map(|typed| typed.kind())
+        .unwrap_or_else(|| code.kind());
+    serde_json::json!({
+        "error": {
+            "kind": kind,
+            "exit_code": *code as i32,
+            "message": format!("{err:#}"),
+        }
+    })
+}
+
 #[tokio::main]
 async fn main() {
     install_report_hook();
-    match run().await {
+    let cli = Cli::parse();
+    let json = cli.json;
+    match run(cli.command, json, cli.db).await {
         Ok(()) => process::exit(ExitCode::Success as i32),
         Err(e) => {
             let code = ExitCode::from_error(&e);
-            // Preserve the full anyhow chain (contexts + typed
-            // DoobError sources) instead of flattening it to a string:
-            // miette renders each cause with its diagnostic code/help.
-            // `error::report` bridges anyhow -> miette (see doob-core).
-            eprintln!("{:?}", error::report(e));
+            if json {
+                // Keep stdout clean (it may hold a partial JSON result)
+                // and emit the error document on stderr.
+                eprintln!(
+                    "{}",
+                    serde_json::to_string_pretty(&json_error_payload(&e, &code))
+                        .unwrap_or_else(|_| format!(r#"{{"error":{{"message":"{e:#}"}}}}"#))
+                );
+            } else {
+                // Preserve the full anyhow chain (contexts + typed
+                // DoobError sources) instead of flattening it to a string:
+                // miette renders each cause with its diagnostic code/help.
+                // `error::report` bridges anyhow -> miette (see doob-core).
+                eprintln!("{:?}", error::report(e));
+            }
             process::exit(code as i32);
         }
     }
 }
 
 // qual:allow(iosp) reason: "CLI dispatch root — inherently mixes routing with calls"
-async fn run() -> Result<()> {
-    let cli = Cli::parse();
-
+async fn run(command: Commands, json: bool, db_path: Option<String>) -> Result<()> {
     // `schema` is pure static data — answer it before opening any
     // database. Agents use it for CLI discovery precisely when the
     // DB may be broken/unconfigured; requiring a working connection
     // first defeated the purpose.
-    if matches!(cli.command, Commands::Schema) {
+    if matches!(command, Commands::Schema) {
         let manifest = doob::commands::schema::build_manifest();
         println!("{}", serde_json::to_string_pretty(&manifest)?);
         return Ok(());
@@ -110,21 +141,20 @@ async fn run() -> Result<()> {
     // SurrealDB when compiled with --features surrealdb (default).
     #[cfg(feature = "sqlite")]
     let (repo_box, handoff_repo_box, archive_repo_box) = {
-        let conn = doob_sqlite::create_connection(cli.db.as_deref())?;
+        let conn = doob_sqlite::create_connection(db_path.as_deref())?;
         let repo = doob_sqlite::TodoRepositoryImpl::new(conn.clone());
         let handoff = doob_sqlite::HandoffRepositoryImpl::new(conn.clone());
-        // Archive not yet implemented in SQLite — use todo repo as placeholder
-        // TODO: implement ArchiveRepositoryImpl for SQLite
+        let archive = doob_sqlite::ArchiveRepositoryImpl::new(conn.clone());
         (
             Box::new(repo) as Box<dyn doob_core::ports::TodoRepository>,
             Box::new(handoff) as Box<dyn doob_core::ports::HandoffRepository>,
-            None::<Box<dyn doob_core::ports::ArchiveRepository>>,
+            Some(Box::new(archive) as Box<dyn doob_core::ports::ArchiveRepository>),
         )
     };
 
     #[cfg(all(feature = "surrealdb", not(feature = "sqlite")))]
     let (repo_box, handoff_repo_box, archive_repo_box) = {
-        let db_conn = doob_surrealdb::create_connection(cli.db.as_deref()).await?;
+        let db_conn = doob_surrealdb::create_connection(db_path.as_deref()).await?;
         let repo = doob_surrealdb::TodoRepositoryImpl::new(db_conn.clone());
         let handoff = doob_surrealdb::HandoffRepositoryImpl::new(db_conn.clone());
         let archive = doob_surrealdb::ArchiveRepositoryImpl::new(db_conn.clone());
@@ -141,7 +171,7 @@ async fn run() -> Result<()> {
     let repo: &dyn doob_core::ports::TodoRepository = repo_box.as_ref();
     let handoff_repo: &dyn doob_core::ports::HandoffRepository = handoff_repo_box.as_ref();
 
-    match cli.command {
+    match command {
         Commands::Todo { action } => match action {
             TodoAction::Add {
                 content,
@@ -165,7 +195,7 @@ async fn run() -> Result<()> {
                     commands::deps::apply_batch_deps(repo, &todos, &blocks_list, &blocked_by_list)
                         .await;
 
-                if cli.json {
+                if json {
                     // Agents need the created ids/uuids — the human
                     // checkmarks alone force a racy re-list to find them.
                     print_json(&serde_json::json!({
@@ -189,7 +219,7 @@ async fn run() -> Result<()> {
             } => {
                 let todos = commands::list::execute(repo, status, project, limit).await?;
 
-                if cli.json {
+                if json {
                     println!("{}", output::format_json(&todos)?);
                 } else {
                     println!("{}", output::format_human(&todos));
@@ -199,7 +229,7 @@ async fn run() -> Result<()> {
             }
             TodoAction::Complete { ids } => {
                 let count = commands::complete::execute(repo, ids).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "count": count }))?;
                 } else {
                     println!("✓ Completed {} todo(s)", count);
@@ -210,7 +240,7 @@ async fn run() -> Result<()> {
             TodoAction::Remove { ids, yes } => {
                 confirm_destructive(ids.len(), yes, "todo")?;
                 let count = commands::remove::execute(repo, ids).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "count": count }))?;
                 } else {
                     println!("✓ Removed {} todo(s)", count);
@@ -220,7 +250,7 @@ async fn run() -> Result<()> {
             }
             TodoAction::Due { id, date } => {
                 commands::due::execute(repo, id.clone(), date.clone()).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "id": id, "due_date": date }))?;
                 } else if let Some(d) = date {
                     if d.to_lowercase() == "clear" {
@@ -236,7 +266,7 @@ async fn run() -> Result<()> {
             }
             TodoAction::Undo { ids } => {
                 let count = commands::undo::execute(repo, ids).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "count": count }))?;
                 } else {
                     println!("✓ Undid completion for {} todo(s)", count);
@@ -260,7 +290,7 @@ async fn run() -> Result<()> {
                     content,
                 };
                 let todo = commands::update::execute(repo, id, fields).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "todo": &todo }))?;
                 } else {
                     println!("✓ Updated todo: {}", todo.content);
@@ -270,7 +300,7 @@ async fn run() -> Result<()> {
             }
             TodoAction::Deps { id } => {
                 let view = commands::deps::execute(repo, id).await?;
-                if cli.json {
+                if json {
                     println!("{}", output::deps_json(&view)?);
                 } else {
                     println!("{}", output::deps_human(&view));
@@ -290,7 +320,7 @@ async fn run() -> Result<()> {
                         dry_run: !do_execute,
                         force,
                         action,
-                        json: cli.json,
+                        json,
                     },
                 )
                 .await?;
@@ -308,7 +338,7 @@ async fn run() -> Result<()> {
                 let notes =
                     commands::note::add::execute(repo, content, project, file, tags).await?;
 
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({
                         "count": notes.len(),
                         "notes": &notes,
@@ -324,7 +354,7 @@ async fn run() -> Result<()> {
             NoteAction::List { project, limit } => {
                 let notes = commands::note::list::execute(repo, project, limit).await?;
 
-                if cli.json {
+                if json {
                     println!("{}", output::format_notes_json(&notes)?);
                 } else {
                     println!("{}", output::format_notes_human(&notes));
@@ -335,7 +365,7 @@ async fn run() -> Result<()> {
             NoteAction::Remove { ids, yes } => {
                 confirm_destructive(ids.len(), yes, "note")?;
                 let count = commands::note::remove::execute(repo, ids).await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({ "count": count }))?;
                 } else {
                     println!("✓ Removed {} note(s)", count);
@@ -362,7 +392,7 @@ async fn run() -> Result<()> {
         } => {
             let results =
                 commands::search::execute(repo, query.clone(), search_type, project).await?;
-            if cli.json {
+            if json {
                 println!("{}", output::search_json::format_results(&results, &query)?);
             } else {
                 println!("{}", output::search_human::format_results(&results));
@@ -372,7 +402,7 @@ async fn run() -> Result<()> {
 
         Commands::Stats { project, window } => {
             let stats = commands::stats::execute(repo, project, window).await?;
-            if cli.json {
+            if json {
                 println!("{}", output::stats_json::format_stats(&stats)?);
             } else {
                 println!("{}", output::stats_human::format_stats(&stats));
@@ -382,7 +412,8 @@ async fn run() -> Result<()> {
 
         Commands::Archive { action } => {
             let archive_repo = archive_repo_box.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("Archive is not yet supported with the SQLite backend")
+                // Defensive: every compiled backend provides an archive repo.
+                anyhow::anyhow!("archive backend unavailable in this build")
             })?;
             let archive_repo: &dyn doob_core::ports::ArchiveRepository = archive_repo.as_ref();
             match action {
@@ -394,7 +425,7 @@ async fn run() -> Result<()> {
                     let result =
                         commands::archive::run::execute(archive_repo, older_than, apply, project)
                             .await?;
-                    if cli.json {
+                    if json {
                         println!("{}", output::archive_json::format_run_result(&result)?);
                     } else {
                         println!("{}", output::archive_human::format_run_result(&result));
@@ -404,7 +435,7 @@ async fn run() -> Result<()> {
                 ArchiveAction::List { project, limit } => {
                     let archived =
                         commands::archive::list::execute(archive_repo, project, limit).await?;
-                    if cli.json {
+                    if json {
                         println!("{}", output::archive_json::format_list(&archived)?);
                     } else {
                         println!("{}", output::archive_human::format_list(&archived));
@@ -417,7 +448,7 @@ async fn run() -> Result<()> {
         Commands::Handoff { action } => match action {
             HandoffAction::Sync { file } => {
                 let summary = commands::handoff::sync::execute(handoff_repo, &file).await?;
-                if cli.json {
+                if json {
                     println!("{}", output::handoff_json::format_sync_summary(&summary));
                 } else {
                     print!("{}", output::handoff_human::format_sync_summary(&summary));
@@ -426,7 +457,7 @@ async fn run() -> Result<()> {
             }
             HandoffAction::List { project, status } => {
                 let items = commands::handoff::list::execute(handoff_repo, project, status).await?;
-                if cli.json {
+                if json {
                     println!("{}", output::handoff_json::format_list(&items));
                 } else {
                     print!("{}", output::handoff_human::format_list(&items));
@@ -445,7 +476,7 @@ async fn run() -> Result<()> {
                     note,
                 )
                 .await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({
                         "handoff_id": handoff_id,
                         "status": "extra-added",
@@ -462,7 +493,7 @@ async fn run() -> Result<()> {
                     status.clone(),
                 )
                 .await?;
-                if cli.json {
+                if json {
                     print_json(&serde_json::json!({
                         "handoff_id": handoff_id,
                         "status": status,

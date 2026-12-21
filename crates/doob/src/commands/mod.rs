@@ -28,7 +28,7 @@ pub mod watch;
 #[derive(Debug, Default)]
 pub struct BatchOutcome {
     succeeded: usize,
-    failures: Vec<String>,
+    failures: Vec<(String, anyhow::Error)>,
 }
 
 impl BatchOutcome {
@@ -36,23 +36,31 @@ impl BatchOutcome {
     pub fn record(&mut self, id: &str, result: anyhow::Result<()>) {
         match result {
             Ok(()) => self.succeeded += 1,
-            Err(e) => self.failures.push(format!("{id}: {e}")),
+            Err(e) => self.failures.push((id.to_string(), e)),
         }
     }
 
     /// Success count if everything worked; otherwise one error
     /// summarizing the partial application.
-    pub fn finish(self) -> anyhow::Result<usize> {
+    ///
+    /// The returned error keeps the *first* failure as its typed
+    /// cause (so `ExitCode::from_error` and the `--json` error kind
+    /// still see e.g. `TodoNotFound`) and carries every failure in
+    /// the context message.
+    pub fn finish(mut self) -> anyhow::Result<usize> {
         if self.failures.is_empty() {
-            Ok(self.succeeded)
-        } else {
-            Err(anyhow::anyhow!(
-                "{} succeeded, {} failed:\n  {}",
-                self.succeeded,
-                self.failures.len(),
-                self.failures.join("\n  ")
-            ))
+            return Ok(self.succeeded);
         }
+        let (first_id, first_err) = self.failures.remove(0);
+        let mut detail = format!("{first_id}: {first_err}");
+        for (id, e) in &self.failures {
+            detail.push_str(&format!("\n  {id}: {e}"));
+        }
+        let total_failed = self.failures.len() + 1;
+        Err(first_err.context(format!(
+            "{} succeeded, {total_failed} failed:\n  {detail}",
+            self.succeeded
+        )))
     }
 }
 
