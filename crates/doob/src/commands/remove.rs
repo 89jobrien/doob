@@ -1,13 +1,16 @@
+//! `doob todo remove`: permanently delete one or more todos.
+//!
+//! Every id is attempted; partial failures are reported together
+//! (see [`crate::commands::BatchOutcome`]). The CLI layer gates this
+//! behind `--yes`/TTY confirmation because removal has no undo.
+
 use crate::ports::TodoRepository;
 use anyhow::Result;
 
 pub async fn execute(repo: &dyn TodoRepository, ids: Vec<String>) -> Result<usize> {
-    let mut removed_count = 0;
-
+    let mut outcome = super::BatchOutcome::default();
     for id in ids {
-        repo.delete_todo(&id).await?;
-        removed_count += 1;
+        outcome.record(&id, repo.delete_todo(&id).await);
     }
-
-    Ok(removed_count)
+    outcome.finish()
 }

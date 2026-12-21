@@ -3,6 +3,7 @@ mod common;
 
 use common::setup_test_db;
 use doob::models::TodoStatus;
+use doob::ports::TodoRepository;
 
 #[tokio::test]
 async fn test_complete_single_todo() {
@@ -73,4 +74,37 @@ async fn test_complete_nonexistent_todo_errors() {
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(msg.contains("not found"));
+}
+
+#[tokio::test]
+async fn batch_reports_partial_failure() {
+    let db = setup_test_db().await;
+
+    let created =
+        doob::commands::add::execute(&db, vec!["Good".to_string()], None, None, None, None)
+            .await
+            .unwrap();
+    let good = created.first().and_then(|t| t.id.clone()).expect("id");
+
+    // Bad id FIRST: the old fail-fast loop aborted here and never
+    // attempted the good id after it.
+    let result =
+        doob::commands::complete::execute(&db, vec!["todo:999999".to_string(), good.clone()]).await;
+
+    let msg = match result {
+        Err(e) => e.to_string(),
+        Ok(n) => panic!("partial failure must be an error, got Ok({n})"),
+    };
+    assert!(
+        msg.contains("todo:999999"),
+        "must name the failed id: {msg}"
+    );
+    assert!(
+        msg.contains("1 succeeded"),
+        "must report what did succeed: {msg}"
+    );
+
+    // Later ids are still attempted despite the earlier failure.
+    let after = db.get_todo(&good).await.unwrap().expect("still exists");
+    assert_eq!(after.status, TodoStatus::Completed);
 }
