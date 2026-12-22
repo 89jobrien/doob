@@ -18,7 +18,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 # kv-mem backs the in-memory SurrealDB used by schema tests.
-surrealdb = { version = "3", features = ["kv-mem"] }
+surrealdb = { version = "4", features = ["kv-mem"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]
