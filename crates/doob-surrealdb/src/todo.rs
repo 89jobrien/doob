@@ -81,9 +81,13 @@ impl TodoRepository for TodoRepositoryImpl {
             }
 
             let mut result = query_builder.await?;
-            let created: Option<Todo> = result.take(0)?;
+            // Decode as Vec, not Option<Todo>: the statement yields an
+            // array, and serde would happily treat a 1-element array
+            // as a struct's field sequence (mapping the row object
+            // onto the first field) instead of unwrapping it.
+            let created: Vec<Todo> = take_json(&mut result, 0)?;
 
-            if let Some(todo) = created {
+            if let Some(todo) = created.into_iter().next() {
                 created_todos.push(todo);
             }
         }
@@ -94,7 +98,7 @@ impl TodoRepository for TodoRepositoryImpl {
     async fn get_todo(&self, record_id: &str) -> Result<Option<Todo>> {
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         Ok(todos.into_iter().next())
     }
@@ -131,7 +135,7 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         Ok(todos)
     }
@@ -150,7 +154,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Verify the todo exists
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         if todos.is_empty() {
             return Err(DoobError::TodoNotFound { id: record_id }.into());
@@ -200,7 +204,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Fetch and return the updated todo
         let fetch_query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut fetch_result = self.db.query(&fetch_query).await?;
-        let updated: Vec<Todo> = fetch_result.take(0)?;
+        let updated: Vec<Todo> = take_json(&mut fetch_result, 0)?;
 
         updated
             .into_iter()
@@ -214,7 +218,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Verify the todo exists before deleting
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         if todos.is_empty() {
             return Err(DoobError::TodoNotFound { id: record_id }.into());
@@ -233,7 +237,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Get existing todo using query
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         if todos.is_empty() {
             return Err(DoobError::TodoNotFound { id: record_id }.into());
@@ -255,7 +259,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Get existing todo using query
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
 
         let todo = match todos.into_iter().next() {
             Some(t) => t,
@@ -302,12 +306,12 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         let mut result = builder.await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     async fn get_todo_stats(&self) -> Result<serde_json::Value> {
         let mut query_res = self.db.query("SELECT * FROM todo").await?;
-        let todos: Vec<Todo> = query_res.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut query_res, 0)?;
 
         let mut pending = 0usize;
         let mut in_progress = 0usize;
@@ -348,7 +352,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Verify the todo exists
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
         if todos.is_empty() {
             return Err(DoobError::TodoNotFound { id: record_id }.into());
         }
@@ -412,7 +416,7 @@ impl TodoRepository for TodoRepositoryImpl {
             .query("SELECT * FROM todo WHERE uuid = $id LIMIT 1")
             .bind(("id", uuid.to_string()))
             .await?;
-        let todos: Vec<Todo> = result.take(0)?;
+        let todos: Vec<Todo> = take_json(&mut result, 0)?;
         Ok(todos.into_iter().next())
     }
 
@@ -427,7 +431,7 @@ impl TodoRepository for TodoRepositoryImpl {
                 .query("SELECT * FROM todo WHERE uuid = $uuid LIMIT 1")
                 .bind(("uuid", uuid.clone()))
                 .await?;
-            let found: Vec<Todo> = result.take(0)?;
+            let found: Vec<Todo> = take_json(&mut result, 0)?;
             todos.extend(found);
         }
         Ok(todos)
@@ -442,7 +446,7 @@ impl TodoRepository for TodoRepositoryImpl {
         }
         query.push_str(" ORDER BY created_at ASC");
         let mut result = self.db.query(&query).await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     async fn list_active_todos(&self) -> Result<Vec<Todo>> {
@@ -450,7 +454,7 @@ impl TodoRepository for TodoRepositoryImpl {
             .db
             .query("SELECT * FROM todo WHERE status IN ['pending', 'in_progress']")
             .await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     // ========================================================================
@@ -497,9 +501,11 @@ impl TodoRepository for TodoRepositoryImpl {
             }
 
             let mut result = qb.await?;
-            let created: Option<Note> = result.take(0)?;
+            // Vec, not Option<Note> — same seq-vs-struct hazard as
+            // create_todos above.
+            let created: Vec<Note> = take_json(&mut result, 0)?;
 
-            if let Some(note) = created {
+            if let Some(note) = created.into_iter().next() {
                 created_notes.push(note);
             }
         }
@@ -510,7 +516,7 @@ impl TodoRepository for TodoRepositoryImpl {
     async fn get_note(&self, record_id: &str) -> Result<Option<Note>> {
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(record_id));
         let mut result = self.db.query(&query).await?;
-        let notes: Vec<Note> = result.take(0)?;
+        let notes: Vec<Note> = take_json(&mut result, 0)?;
 
         Ok(notes.into_iter().next())
     }
@@ -531,7 +537,7 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         let mut result = self.db.query(&query).await?;
-        let notes: Vec<Note> = result.take(0)?;
+        let notes: Vec<Note> = take_json(&mut result, 0)?;
 
         Ok(notes)
     }
@@ -542,7 +548,7 @@ impl TodoRepository for TodoRepositoryImpl {
         // Verify the note exists before deleting
         let query = format!("SELECT * FROM {} LIMIT 1", quote_record_id(&record_id));
         let mut result = self.db.query(&query).await?;
-        let notes: Vec<Note> = result.take(0)?;
+        let notes: Vec<Note> = take_json(&mut result, 0)?;
 
         if notes.is_empty() {
             return Err(DoobError::NoteNotFound { id: record_id }.into());
@@ -573,7 +579,7 @@ impl TodoRepository for TodoRepositoryImpl {
         }
 
         let mut result = builder.await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     // ========================================================================
@@ -582,7 +588,7 @@ impl TodoRepository for TodoRepositoryImpl {
 
     async fn execute_raw_query(&self, query: &str) -> Result<serde_json::Value> {
         let mut result = self.db.query(query).await?;
-        let values: Vec<serde_json::Value> = result.take(0)?;
+        let values: Vec<serde_json::Value> = take_json(&mut result, 0)?;
         Ok(serde_json::json!(values))
     }
 }
@@ -596,3 +602,5 @@ fn parse_due_date(date_str: &str) -> Result<DateTime<Utc>> {
         date_str
     ))
 }
+
+use crate::take_json;

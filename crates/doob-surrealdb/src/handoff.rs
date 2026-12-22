@@ -24,7 +24,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let hid = escape_sql_string(handoff_id);
         let sql = format!("SELECT * FROM handoff_item WHERE handoff_id = '{hid}' LIMIT 1");
         let mut result = self.db.query(&sql).await?;
-        let items: Vec<HandoffItem> = result.take(0).unwrap_or_default();
+        let items: Vec<HandoffItem> = take_json(&mut result, 0).unwrap_or_default();
         Ok(items.into_iter().next())
     }
 
@@ -55,7 +55,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         query.push_str(" ORDER BY created_at DESC");
 
         let mut result = self.db.query(&query).await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     async fn create_handoff_raw(&self, sql: &str) -> Result<()> {
@@ -85,7 +85,7 @@ impl HandoffRepository for HandoffRepositoryImpl {
         let check_sql =
             format!("SELECT handoff_id FROM handoff_item WHERE handoff_id = '{hid}' LIMIT 1");
         let mut check = self.db.query(&check_sql).await?;
-        let found: Vec<serde_json::Value> = check.take(0).unwrap_or_default();
+        let found: Vec<serde_json::Value> = take_json(&mut check, 0).unwrap_or_default();
         if found.is_empty() {
             return Err(DoobError::HandoffNotFound {
                 id: handoff_id.to_string(),
@@ -127,3 +127,5 @@ impl HandoffRepository for HandoffRepositoryImpl {
         Ok(())
     }
 }
+
+use crate::take_json;

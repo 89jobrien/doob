@@ -64,7 +64,7 @@ async fn test_undo_completed_todo_resets_to_pending() {
     // Verify it's completed
     let query = format!("SELECT * FROM {}", todo_id);
     let mut res = db.query(&query).await.unwrap();
-    let todos: Vec<doob::models::Todo> = res.take(0).unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::take_json(&mut res, 0).unwrap();
     assert_eq!(todos[0].status, doob::models::TodoStatus::Completed);
 
     // Undo it
@@ -74,7 +74,7 @@ async fn test_undo_completed_todo_resets_to_pending() {
 
     // Verify it's pending again
     let mut res2 = db.query(&query).await.unwrap();
-    let todos2: Vec<doob::models::Todo> = res2.take(0).unwrap();
+    let todos2: Vec<doob::models::Todo> = doob::db::take_json(&mut res2, 0).unwrap();
     assert_eq!(todos2[0].status, doob::models::TodoStatus::Pending);
     // Undo must also clear completed_at (parity with SQLite), or stats
     // keeps counting this todo's completion duration forever.

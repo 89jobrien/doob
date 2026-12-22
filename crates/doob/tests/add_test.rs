@@ -21,7 +21,9 @@ async fn test_add_single_todo() {
     assert!(result.is_ok());
 
     // Query database to verify
-    let todos: Vec<doob::models::Todo> = db.select("todo").await.expect("Failed to query todos");
+    let todos: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo")
+        .await
+        .expect("Failed to query todos");
 
     assert_eq!(todos.len(), 1);
     assert_eq!(todos[0].content, "Fix auth bug");
@@ -52,7 +54,7 @@ async fn test_add_batch_todos() {
     assert_eq!(created.len(), 3);
 
     // Verify in database
-    let todos: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     assert_eq!(todos.len(), 3);
     assert_eq!(todos[0].tags, vec!["urgent", "test"]);
 }
