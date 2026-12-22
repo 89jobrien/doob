@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Note {
-    #[serde(default, deserialize_with = "super::deserialize_thing_to_string")]
+    #[serde(default)]
     pub id: Option<String>,
     pub uuid: String,
     pub content: String,

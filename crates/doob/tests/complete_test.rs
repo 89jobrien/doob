@@ -15,7 +15,7 @@ async fn test_complete_single_todo() {
         .unwrap();
 
     // Get the ID
-    let todos: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     let todo_id = todos[0].id.clone().unwrap();
 
     // Complete it
@@ -28,7 +28,7 @@ async fn test_complete_single_todo() {
     // Verify status changed - use query instead of select
     let query = format!("SELECT * FROM {}", todo_id);
     let mut result = db.query(&query).await.unwrap();
-    let updated: Vec<doob::models::Todo> = result.take(0).unwrap();
+    let updated: Vec<doob::models::Todo> = doob::db::take_json(&mut result, 0).unwrap();
     assert!(!updated.is_empty());
     let updated = &updated[0];
     assert_eq!(updated.status, TodoStatus::Completed);
@@ -52,7 +52,7 @@ async fn test_complete_batch_todos() {
     .unwrap();
 
     // Get IDs
-    let todos: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     let ids: Vec<String> = todos.iter().map(|t| t.id.clone().unwrap()).collect();
 
     // Complete all
@@ -61,7 +61,7 @@ async fn test_complete_batch_todos() {
     assert_eq!(result.unwrap(), 3);
 
     // Verify all completed
-    let all: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let all: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     assert!(all.iter().all(|t| t.status == TodoStatus::Completed));
 }
 

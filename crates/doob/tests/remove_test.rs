@@ -36,7 +36,7 @@ async fn test_remove_single_todo() {
     assert_eq!(result.unwrap(), 1);
 
     // Verify it's gone
-    let remaining: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let remaining: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     assert!(remaining.is_empty());
 }
 
@@ -61,6 +61,6 @@ async fn test_remove_batch_todos() {
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), 3);
 
-    let remaining: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let remaining: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     assert!(remaining.is_empty());
 }

@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-doob-core = { path = "../doob-core", default-features = false }
+doob-core = { path = "../doob-core" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 async-trait.workspace = true
 serde.workspace = true

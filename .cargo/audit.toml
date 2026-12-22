@@ -2,16 +2,16 @@
 # plain `cargo audit` locally). Mirrors the [advisories] ignores in
 # deny.toml — keep the two files in sync.
 #
-# The three surrealdb advisories have no patched 2.x release: fixes
-# landed in surrealdb 3.3 (affinitypool) / 4.0 (surrealkv 1.2,
-# reblessive removal). Upgrading surrealdb majors is tracked as a
-# separate migration; until then these are accepted risks for a
-# local, single-user embedded store (the KV files are written by
-# doob itself, not parsed from untrusted sources).
+# SurrealDB 4.x resolved the KV-layer advisories accepted while on
+# 2.x (RUSTSEC-2026-0452/0453/0454 no longer apply). What remains:
+# unmaintained crates and crypto-stack transitives with no fix
+# available to us (aws-lc-rs / rustls / jsonwebtoken).
 [advisories]
 ignore = [
-    "RUSTSEC-2026-0452", # surrealkv OOB read; fixed in surrealkv 1.2 / surrealdb 4
-    "RUSTSEC-2026-0453", # surrealdb UAF via affinitypool; fixed in surrealdb 3.3
-    "RUSTSEC-2026-0454", # surrealdb-core reblessive unsound; removed in surrealdb 4
+    "RUSTSEC-2025-0141", # bincode unmaintained (surrealdb)
     "RUSTSEC-2026-0543", # chrono unmaintained (no vulnerability)
+    "RUSTSEC-2026-0387", # crypto-bigint (aws-lc-rs)
+    "RUSTSEC-2026-0385", # ctutils (aws-lc-rs)
+    "RUSTSEC-2026-0620", # curve25519-dalek (aws-lc-rs / rustls)
+    "RUSTSEC-2023-0071", # rsa Marvin timing attack (jsonwebtoken; no upstream fix)
 ]

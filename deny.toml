@@ -1,22 +1,25 @@
 [advisories]
+# SurrealDB 4.x resolved the KV-layer advisories accepted while on 2.x
+# (RUSTSEC-2026-0452/0453/0454 are gone from this lockfile).
 # RUSTSEC-2025-0141: bincode unmaintained — transitive via surrealdb, no fix available
-# RUSTSEC-2026-0452: surrealkv OOB read — fixed in surrealkv 1.2 / surrealdb 4, no patched 2.x
-# RUSTSEC-2026-0453: surrealdb UAF via affinitypool — fixed in surrealdb 3.3, no patched 2.x
-# RUSTSEC-2026-0454: surrealdb-core reblessive unsound — removed in surrealdb 4, no patched 2.x
 # RUSTSEC-2026-0543: chrono unmaintained (no vulnerability) — jiff migration tracked separately
+# Remaining crypto-stack transitives with no fix available to us:
+# RUSTSEC-2026-0387: crypto-bigint (via aws-lc-rs)
+# RUSTSEC-2026-0385: ctutils (via aws-lc-rs)
+# RUSTSEC-2026-0620: curve25519-dalek (via aws-lc-rs / rustls)
+# RUSTSEC-2023-0071: rsa Marvin timing attack (via jsonwebtoken; upstream: no fix)
 # Transitive unmaintained/unsound with no upgrade path through our
 # direct dependencies (paste via ratatui, unsafe-libyaml via
 # serde_yaml, pin-utils/humantime/heapless/lru via surrealdb,
-# atomic-polyfill via portable-atomic). Vulnerabilities above
-# remain the only deny-level items; these ignores are for the
-# unmaintained/unsound classes only.
+# atomic-polyfill via portable-atomic).
 # Keep the vulnerability ignores in sync with .cargo/audit.toml.
 ignore = [
   "RUSTSEC-2025-0141",
-  "RUSTSEC-2026-0452",
-  "RUSTSEC-2026-0453",
-  "RUSTSEC-2026-0454",
   "RUSTSEC-2026-0543",
+  "RUSTSEC-2026-0387",
+  "RUSTSEC-2026-0385",
+  "RUSTSEC-2026-0620",
+  "RUSTSEC-2023-0071",
   "RUSTSEC-2024-0436",
   "RUSTSEC-2024-0449",
   "RUSTSEC-2026-0441",

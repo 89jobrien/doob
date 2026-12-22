@@ -43,7 +43,7 @@ impl ArchiveRepository for ArchiveRepositoryImpl {
         }
 
         let mut result = builder.await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 
     async fn archive_todo(&self, todo: &Todo) -> Result<()> {
@@ -123,6 +123,8 @@ impl ArchiveRepository for ArchiveRepositoryImpl {
         }
 
         let mut result = builder.await?;
-        Ok(result.take(0)?)
+        Ok(take_json(&mut result, 0)?)
     }
 }
+
+use crate::take_json;

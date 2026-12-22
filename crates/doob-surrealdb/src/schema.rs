@@ -100,7 +100,37 @@ mod tests {
             .query("SELECT * FROM todo")
             .await
             .expect("todo table exists after init");
-        let rows: Vec<serde_json::Value> = res.take(0).expect("empty table reads");
+        let rows: Vec<serde_json::Value> =
+            crate::take_json(&mut res, 0).expect("empty table reads");
         assert!(rows.is_empty());
+    }
+
+    /// Regression guard for the 3.x migration: the JSON bridge must
+    /// produce natural JSON (plain strings/objects), not Value's
+    /// tagged-enum serialization.
+    #[tokio::test]
+    async fn take_json__decodes_natural_json() {
+        let db = surrealdb::Surreal::new::<surrealdb::engine::local::Mem>(())
+            .await
+            .expect("mem db");
+        db.use_ns("doob").use_db("doob").await.expect("use db");
+        initialize(&db).await.expect("schema initializes");
+        let mut res = db
+            .query("CREATE todo SET uuid = 'u1', content = 'c'")
+            .await
+            .expect("create runs");
+        let rows: Vec<serde_json::Value> = crate::take_json(&mut res, 0).expect("rows decode");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["uuid"], "u1");
+        assert_eq!(rows[0]["content"], "c");
+        assert_eq!(rows[0]["status"], "pending");
+        assert!(
+            rows[0]["id"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("todo:")),
+            "record id must decode to a plain table:key string, got {:?}",
+            rows[0]["id"]
+        );
+        assert!(rows[0]["created_at"].is_string());
     }
 }
