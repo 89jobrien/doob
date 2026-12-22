@@ -61,7 +61,7 @@ async fn test_due_sets_valid_date() {
 
     let query = format!("SELECT * FROM {}", todo_id);
     let mut res = db.query(&query).await.unwrap();
-    let todos: Vec<doob::models::Todo> = res.take(0).unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::take_json(&mut res, 0).unwrap();
     assert!(todos[0].due_date.is_some());
 }
 
@@ -95,7 +95,7 @@ async fn test_due_clear_removes_due_date() {
 
     let query = format!("SELECT * FROM {}", todo_id);
     let mut res = db.query(&query).await.unwrap();
-    let todos: Vec<doob::models::Todo> = res.take(0).unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::take_json(&mut res, 0).unwrap();
     assert!(todos[0].due_date.is_none());
 }
 
@@ -136,6 +136,6 @@ async fn test_due_none_is_an_error() {
     // And the previously set due date must still be there.
     let query = format!("SELECT * FROM {}", todo_id);
     let mut res = db.query(&query).await.unwrap();
-    let todos: Vec<doob::models::Todo> = res.take(0).unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::take_json(&mut res, 0).unwrap();
     assert!(todos[0].due_date.is_some());
 }

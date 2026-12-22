@@ -37,7 +37,7 @@ async fn test_list_filter_by_status() {
         .unwrap();
 
     // Complete one
-    let todos: Vec<doob::models::Todo> = db.select("todo").await.unwrap();
+    let todos: Vec<doob::models::Todo> = doob::db::select_json(&db, "todo").await.unwrap();
     let todo_id = todos[0].id.clone().unwrap();
     doob::commands::complete::execute(&db, vec![todo_id])
         .await
