@@ -1,27 +1,22 @@
 project: doob
 id: doob
-updated: 20261216.220837
-items:
-- id: doob-18
-  doob_uuid: null
-  name: surrealdb-3-upgrade
-  priority: P1
-  status: open
-  title: 'Upgrade surrealdb 2.x to 3.x for RUSTSEC-2026-0452/0453/0454'
-  description: |
-    cargo audit on the committed lockfile reports surrealdb 2.7.0
-    (RUSTSEC-2026-0453, fix >=3.3.0), surrealdb-core 2.7.0
-    (RUSTSEC-2026-0454, fix >=4.0.0), and surrealkv 0.9.3
-    (RUSTSEC-2026-0452, fix >=1.2.0). serde_json and rusqlite/libsqlite3-sys
-    advisories were already patched in PR #36. Scope the 3.x API migration
-    (SurrealDB query/Content changes per AGENTS.md gotchas) as its own task.
-  files:
-  - crates/doob-surrealdb/Cargo.toml
-  - crates/doob-core/Cargo.toml
-  - Cargo.toml
-  completed: null
-  extra: []
+updated: 20261223.221636
+items: []
 log:
+- date: '20261223.221636'
+  session: 5
+  summary: 'Review-remediation campaign landed: #35 (miette Diagnostic errors with typed exit-code mapping, SurrealQL escaping/record-id sanitization, checked writes, strict SQLite row parsing, backend parity, handoff-sync field preservation, UTF-8-safe output, usable list IDs, --json on mutating commands, remove --yes guard, explicit due-clear), #40 (validated search/kan enums, overflow-proof day windows, batch partial-failure reporting, non-blocking doobdash DB load), #36 (edition 2024, lint gates, doob-beads removed), #59 (machine-readable --json errors, SQLite archive backend, wider doobdash search), #60 (SurrealDB 2.7 -> 4.1.4; clears RUSTSEC-2026-0452/0453/0454). Workspace 237 nextest tests green; clippy -D warnings, fmt, machete, cargo audit and cargo deny clean.'
+  commits:
+  - sha: c921126
+    branch: main
+  - sha: 017e789
+    branch: main
+  - sha: 26cc05d
+    branch: main
+  - sha: 9a64ce7
+    branch: main
+  - sha: e779bb5
+    branch: main
 - date: '20261216.220837'
   session: 4
   summary: 'Conventions update (PR #36): edition 2024 + resolver 3, shared workspace deps, toolchain pin, production unwrap/expect lint gates, removed unused doob-beads crate, committed Cargo.lock, patched serde_json/rusqlite past advisories; synced AGENTS.md/CLAUDE.md with actual tooling. Compile and Test CI green; audit/review remain red only on pre-existing surrealdb 2.x advisories.'
